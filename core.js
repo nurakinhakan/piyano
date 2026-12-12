@@ -2,7 +2,7 @@
 function detectPitch(buf, sampleRate) {
   let energy = 0;
   for (const v of buf) energy += v * v;
-  if (Math.sqrt(energy / buf.length) < 0.01) return null;
+  if (Math.sqrt(energy / buf.length) < 0.002) return null;
   const min = Math.floor(sampleRate / 1000), max = Math.ceil(sampleRate / 100), size = buf.length - max - 1;
   const d = [1];
   for (let tau = 1, sum = 0; tau <= max + 1; tau++) {
@@ -26,13 +26,13 @@ function freqToMidi(hz) { return Math.round(69 + 12 * Math.log2(hz / 440)); }
 function createNoteGate() {
   let candidate = null, count = 0, last = null, age = 0, low = 0, struck = 0, quiet = 0;
   return (midi, rms) => {
-    quiet = rms < 0.005 ? quiet + 1 : 0;
+    quiet = rms < 0.001 ? quiet + 1 : 0;
     if (quiet >= 10) last = null;
     if (last !== null) {
       if (++age <= 4) low = rms;
       // a rise expires unless the pitch is confirmed soon after it, so a cough does not count
       else if (struck) { if (--struck === 0) low = rms; }
-      else if (rms >= low * 1.4 && rms >= 0.014) { struck = 8; count = 0; }
+      else if (rms >= low * 1.4 && rms >= 0.0028) { struck = 8; count = 0; }
       else low = Math.min(low, rms);
     }
     if (midi !== candidate) { candidate = midi; count = 0; }
@@ -71,7 +71,7 @@ function hear(buf, sampleRate, midi) {
   const rms = Math.sqrt(energy / buf.length), second = [...amps].sort((x, y) => y - x)[1];
   // "on" needs two harmonics: one alone can belong to another note (G3 and D4 share one).
   // "level" is the fundamental, so another note's shared overtone cannot look like a new strike.
-  return { level: amps[0], on: rms >= 0.01 && second >= 0.2 * rms };
+  return { level: amps[0], on: rms >= 0.002 && second >= 0.2 * rms };
 }
 
 // heard = {midi: hear(...)} for every note of the song, one call per frame.

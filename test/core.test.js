@@ -34,8 +34,8 @@ const times = (n, m, r) => Array.from({length: n}, () => [m, r]);
 const struckE = [...times(6, 64, .2), ...times(6, 64, .05)];
 
 test('sessizlik eşiğinde dalgalanan kuyruk tekrar sayılmaz', () => {
-  const hover = Array.from({length: 20}, () => [[null, .008], ...times(3, 64, .012)]).flat();
-  assert.deepEqual(heard([...struckE, ...times(6, 64, .012), ...hover]), [64]);
+  const hover = Array.from({length: 20}, () => [[null, .0016], ...times(3, 64, .0024)]).flat();
+  assert.deepEqual(heard([...struckE, ...times(6, 64, .0024), ...hover]), [64]);
 });
 test('sönerken oktav sıçraması yeni nota değildir', () => {
   assert.deepEqual(heard([...struckE, ...times(6, 76, .045), ...times(6, 64, .04)]), [64]);
@@ -49,4 +49,10 @@ test('atakta bir anlık oktav hatası doğru notayı kilitlemez', () => {
 });
 test('yumuşak yeniden basış sayılır', () => {
   assert.deepEqual(heard([...times(6, 64, .05), ...times(8, 64, .012), ...times(6, 64, .017)]), [64, 64]);
+});
+
+test('telefondan uzaktaki kısık piyano sesi de duyulur', () => {
+  const quiet = tone(64, 48000).map(v => v * .02); // rms about 0.004
+  assert.equal(ctx.freqToMidi(ctx.detectPitch(quiet, 48000)), 64);
+  assert.deepEqual(heard([...times(6, 64, .004), ...times(12, null, 0), ...times(6, 64, .004)]), [64, 64]);
 });

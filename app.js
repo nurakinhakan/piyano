@@ -110,13 +110,14 @@ function page(title, html, back) {
 
 function home() {
   const next = LESSONS.find(l => !isDone(l.id));
-  let html = `<div class="card"><p>Her gün 10-15 dakika çalış. Telefonu klavyenin yanına koy ve üstten 🎤 ile mikrofonu aç.</p></div>`, part;
+  let html = `<div class="card"><p>Her gün 10-15 dakika çalış. Telefonu klavyenin yanına koy ve üstten 🎤 ile mikrofonu aç.</p><button id="mictest">Mikrofon testi</button></div>`, part;
   LESSONS.forEach((l, i) => {
     if (l.part !== part) html += `<h2>${part = l.part}</h2>`;
     html += `<button class="item${l === next ? ' next' : ''}" data-lesson="${l.id}"><span>${i + 1}</span><b>${l.title}</b><i>${isDone(l.id) ? '✓' : l === next ? 'Sıradaki' : ''}</i></button>`;
   });
   if (!next) html += `<div class="card"><p>🎉 Tüm dersleri bitirdin.</p></div>`;
   page('Dersler', html);
+  $('mictest').onclick = () => go('test');
   for (const b of $('view').querySelectorAll('[data-lesson]')) b.onclick = () => go('lesson', b.dataset.lesson);
 }
 
@@ -338,7 +339,22 @@ function rhythm(id) {
   show();
 }
 
-const SCREENS = { home, lesson, drill, rhythm, songs, play, read: readTrainer };
+let peak = 0;
+function micTest() {
+  peak = 0;
+  page('Mikrofon testi', `<div class="card"><p>Üstten mikrofonu aç, telefonu klavyenin hoparlörüne yaklaştır ve orta Do'ya birkaç kez bas. Sonra bu ekranın görüntüsünü al.</p></div>
+    <div class="card" id="readout">Mikrofon kapalı</div>`, ['home']);
+}
+function showTest(rms, hz, track, context) {
+  peak = Math.max(peak, rms);
+  const s = track.getSettings?.() || {};
+  $('readout').innerHTML = [['Seviye', (rms * 1000).toFixed(1)], ['En yüksek', (peak * 1000).toFixed(1)],
+    ['Frekans', hz ? hz.toFixed(0) + ' Hz (' + name(freqToMidi(hz)) + ')' : 'yok'], ['Yankı engelleme', s.echoCancellation],
+    ['Gürültü engelleme', s.noiseSuppression], ['Otomatik kazanç', s.autoGainControl], ['Örnekleme', context.sampleRate]]
+    .map(([k, v]) => `<p>${k}: <b>${v ?? 'bilinmiyor'}</b></p>`).join('');
+}
+
+const SCREENS = { test: micTest, home, lesson, drill, rhythm, songs, play, read: readTrainer };
 
 // --- microphone ---
 let audio, stream, micFrame, wake, gate = createNoteGate(), follow = createFollower();
@@ -382,7 +398,8 @@ async function startMic() {
       micFrame = requestAnimationFrame(listen);
       analyser.getFloatTimeDomainData(buf);
       const rms = Math.sqrt(recent.reduce((s, v) => s + v * v, 0) / recent.length);
-      $('level').value = rms;
+      $('level').value = Math.sqrt(rms);
+      if (screen.id === 'test') showTest(rms, detectPitch(recent, context.sampleRate), media.getAudioTracks()[0], context);
       if (chord) {
         const expected = chord.expected();
         if (!expected) return;

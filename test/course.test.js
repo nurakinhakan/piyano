@@ -154,3 +154,8 @@ test('iki el parçaları baştan sona: her olay bir kez ilerler', () => {
     assert.equal(wrong, -1, `${song.title}: olay ${wrong} (${list[wrong]?.notes}) ${times[wrong]?.toFixed(2)}s, beklenen ${list[wrong]?.beat * beatSec}s`);
   }
 });
+
+test('kısık iki sesli çalış da tanınır', () => {
+  const quiet = mix([48, 64], 48000).map(v => v * .02);
+  for (const m of [48, 64]) assert.ok(ctx.hear(quiet, 48000, m).on, String(m));
+});
