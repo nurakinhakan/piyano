@@ -54,8 +54,8 @@ function sheet(song, at, names) {
         if (n.m === null) { out += `<rect x="${beatX(beat - start) + 70}" y="${top + 10}" width="16" height="5" fill="currentColor"/>`; continue; }
         const i = list.findIndex(e => e.beat === beat);
         out += `<g class="${i < at ? 'done' : i === at ? 'now' : ''}">` + noteSvg(clef, top, x, n.m, n.beats) +
-          (positioned ? label(x, top - 16, fingers[n.m], 10) : '') +
-          (names ? label(x, top + 66, name(n.m)) : '') + '</g>';
+          (positioned ? label(x, hand === 'right' ? top - 16 : top + 58, fingers[n.m], 10) : '') +
+          (names ? label(x, top + (positioned && hand === 'left' ? 72 : 66), name(n.m)) : '') + '</g>';
       }
     });
     const current = list[at] && list[at].beat >= start && list[at].beat < start + 8;
@@ -75,7 +75,7 @@ function single(m) {
 // keyboard picture: highlighted keys, note names, finger numbers
 function keyboard(marked, fingers = {}) {
   const lo = Math.min(...marked) < 60 ? 48 : 60;
-  const hi = Math.max(...marked) >= 60 ? (Math.max(...marked) > 72 ? 79 : 72) : 59;
+  const hi = Math.max(...marked) >= 60 ? (Math.max(...marked) > 72 ? 79 : 72) : 60;
   const whites = [];
   for (let m = lo; m <= hi; m++) if (![1, 3, 6, 8, 10].includes(m % 12)) whites.push(m);
   const w = 34;
@@ -151,26 +151,28 @@ function nextButton(l) {
 // one note card, used by lesson drills and by the free reading trainer
 function cards(pool, hint, answered) {
   let target, shownAt, missed;
+  // finger numbers only make sense while every note fits one hand position
+  const fingers = pool.every(m => FINGERS[m]) ? FINGERS : {};
   const next = () => {
     const choices = pool.length > 1 ? pool.filter(m => m !== target) : pool;
     const bag = choices.flatMap(m => Array(1 + Math.min(progress.weak[m] || 0, 4)).fill(m));
     target = bag[Math.floor(Math.random() * bag.length)];
     shownAt = Date.now(); missed = false;
     $('card').innerHTML = single(target);
-    $('keys').innerHTML = hint() ? keyboard([target], FINGERS) : '';
+    $('keys').innerHTML = hint() ? keyboard([target], fingers) : '';
   };
   const correct = () => {
     stats.right++; stats.totalMs += Math.min(Date.now() - shownAt, 30000); write('piyano.stats', stats);
     if (!missed && progress.weak[target]) { progress.weak[target]--; write('piyano.progress', progress); }
     say(`✓ Doğru: ${name(target)}`);
-    if (answered() !== false) next();
+    if (answered(!missed) !== false) next();
   };
   onNote = m => {
     if (m === target) return correct();
     if (!missed) {
       missed = true; stats.wrong++; progress.weak[target] = (progress.weak[target] || 0) + 1;
       write('piyano.stats', stats); write('piyano.progress', progress);
-      $('keys').innerHTML = keyboard([target], FINGERS);
+      $('keys').innerHTML = keyboard([target], fingers);
     }
     say(`Duyduğum: ${name(m)}. ${m % 12 === target % 12 ? 'Nota doğru ama başka oktav.' : 'Mavi tuşa bas.'}`);
   };
@@ -184,8 +186,9 @@ function drill(id) {
   page('Alıştırma', `<progress id="bar" max="${goal}" value="0"></progress><div class="card" id="card"></div><div id="keys"></div>
     <div class="row"><button id="skip">Geç</button></div>`, ['lesson', id]);
   // the keyboard hint disappears after the first few answers
-  const c = cards(l.drill, () => count < 4, () => {
-    $('bar').value = ++count;
+  // only answers found at the first try count, so guessing keys does not pass
+  const c = cards(l.drill, () => count < 4, firstTry => {
+    if (firstTry) $('bar').value = ++count;
     if (count < goal) return true;
     finishStep(l, 'drill');
     onNote = null;
@@ -243,7 +246,7 @@ function play({ song: id, lesson: lessonId }) {
     at++; draw(); say('');
     if (at < list.length) return;
     markDone('song:' + id);
-    if (lessonId) finishStep(LESSONS.find(l => l.id === lessonId), id);
+    for (const l of LESSONS) if (l.songs?.includes(id)) finishStep(l, id);
     say('🎉 Parça bitti!');
   };
   const silence = () => { if (player) { player.close(); player = null; $('listen').textContent = '▶ Dinle'; } };
@@ -278,7 +281,7 @@ function play({ song: id, lesson: lessonId }) {
     }
     $('listen').textContent = '■ Durdur';
     say('Ses gelmezse telefonun sessiz modunu kapat.');
-    setTimeout(() => { if (player === ctx) silence(); }, end * 1000);
+    setTimeout(() => { if (player === ctx) { silence(); say('Şimdi sen çal: 🎤 ile mikrofonu aç.'); } }, end * 1000);
   };
   leave = silence;
   draw();
@@ -286,7 +289,7 @@ function play({ song: id, lesson: lessonId }) {
 
 function rhythm(id) {
   const l = LESSONS.find(x => x.id === id), BEAT = 750, TITLE = { 1: '♩ 1', 2: '𝅗𝅥 2', 4: '𝅝 4' };
-  let round = 0, frame = null, start = 0, taps = [];
+  let round = 0, frame = null, start = 0, taps = [], clicks = null;
   page('Ritim', `<div class="card"><p id="round"></p><div class="values" id="values"></div><div id="beat"></div></div>
     <button id="tap" class="primary">Başlat</button>`, ['lesson', id]);
   const show = () => {
@@ -296,7 +299,8 @@ function rhythm(id) {
   };
   const finish = expected => {
     frame = null;
-    const hits = scoreTaps(expected, taps, 220), ok = hits === expected.length && taps.length <= expected.length + 1;
+    clicks?.close(); clicks = null;
+    const hits = scoreTaps(expected, taps, 250), ok = hits === expected.length && taps.length <= expected.length + 1;
     $('tap').textContent = 'Başlat';
     say(ok ? '✓ Harika, tam zamanında!' : `${expected.length} notanın ${hits} tanesi zamanında. Bir daha dene.`);
     if (!ok) return;
@@ -314,6 +318,14 @@ function rhythm(id) {
     const expected = onsets.map(b => b * BEAT), total = 4 + pattern.reduce((a, b) => a + b, 0);
     start = performance.now();
     $('tap').textContent = 'Dokun';
+    // created inside the tap so iOS lets it play
+    clicks = new (window.AudioContext || window.webkitAudioContext)();
+    for (let i = 0; i < total; i++) {
+      const osc = clicks.createOscillator(), gain = clicks.createGain(), t = clicks.currentTime + i * BEAT / 1000;
+      osc.frequency.value = i % 4 ? 1000 : 1500;
+      gain.gain.setValueAtTime(0.3, t); gain.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+      osc.connect(gain).connect(clicks.destination); osc.start(t); osc.stop(t + 0.07);
+    }
     (function tick() {
       const beat = Math.floor((performance.now() - start) / BEAT);
       if (beat >= total) return finish(expected);
@@ -322,7 +334,7 @@ function rhythm(id) {
       frame = requestAnimationFrame(tick);
     })();
   };
-  leave = () => cancelAnimationFrame(frame);
+  leave = () => { cancelAnimationFrame(frame); clicks?.close(); };
   show();
 }
 
@@ -359,8 +371,9 @@ async function startMic() {
     analyser.fftSize = 8192;
     const source = context.createMediaStreamSource(media);
     source.connect(analyser);
-    context.onstatechange = () => { if (context.state !== 'running') stopMic(); };
-    media.getAudioTracks()[0].onended = stopMic;
+    const lost = () => { stopMic(); say('Mikrofon durdu. Devam için 🎤 düğmesine dokun.'); };
+    context.onstatechange = () => { if (context.state !== 'running') lost(); };
+    media.getAudioTracks()[0].onended = lost;
     navigator.wakeLock?.request('screen').then(w => { if (audio === context) wake = w; else w.release(); }).catch(() => {});
     const buf = new Float32Array(analyser.fftSize), recent = buf.subarray(buf.length - 2048);
     resetListening();

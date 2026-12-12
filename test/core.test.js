@@ -43,3 +43,10 @@ test('sönerken oktav sıçraması yeni nota değildir', () => {
 test('tek bir gürültü patlaması sonradan notayı tekrar saydırmaz', () => {
   assert.deepEqual(heard([...struckE, ...times(3, null, .12), ...times(10, null, .05), ...times(6, 64, .045)]), [64]);
 });
+
+test('atakta bir anlık oktav hatası doğru notayı kilitlemez', () => {
+  assert.deepEqual(heard([...times(3, 60, .1), ...times(12, 48, .1)]), [60, 48]);
+});
+test('yumuşak yeniden basış sayılır', () => {
+  assert.deepEqual(heard([...times(6, 64, .05), ...times(8, 64, .012), ...times(6, 64, .017)]), [64, 64]);
+});

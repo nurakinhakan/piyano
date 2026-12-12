@@ -1,7 +1,7 @@
-const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), vm = require('vm');
-const ctx = {}; vm.createContext(ctx);
-for (const f of ['core.js', 'lessons.js']) vm.runInContext(fs.readFileSync(__dirname + '/../' + f, 'utf8'), ctx);
-const { SONGS, LESSONS } = vm.runInContext('({SONGS, LESSONS})', ctx);
+const test = require('node:test'), assert = require('node:assert'), fs = require('fs');
+// loaded as a function: a vm context makes the audio loops several times slower
+const src = ['core.js', 'lessons.js'].map(f => fs.readFileSync(__dirname + '/../' + f, 'utf8')).join('\n');
+const { ctx, SONGS, LESSONS } = new Function(src + ';return { SONGS, LESSONS, ctx: { detectPitch, freqToMidi, hear, createFollower, scoreTaps, loadProgress, parse, events } }')();
 const hz = m => 440 * 2 ** ((m - 69) / 12);
 const mix = (midis, sr, n = 8192) => Float32Array.from({length: n}, (_, i) =>
   midis.reduce((t, m) => t + [1, .6, .35].reduce((s, a, h) => s + a * .15 * Math.sin(2 * Math.PI * hz(m) * (h + 1) * i / sr + m), 0), 0));
@@ -94,4 +94,63 @@ test('tutulan basın üst sesleri basılmamış notayı çaldırmaz (Do3 tutulur
     if (midis.length === 1 && i === 0) f([48], frame(midis));
   }
   assert.equal(hits, 0);
+});
+
+// slide the analysis window over a timeline, 60 frames a second
+function performance_(strikes, expectations, seconds = 2) {
+  const sr = 48000, size = 8192, f = ctx.createFollower();
+  const signal = Float32Array.from({length: sr * seconds + size}, (_, i) => {
+    const t = (i - size) / sr;
+    return strikes.reduce((sum, [at, m]) => sum + (t < at ? 0 : [1, .6, .5, .3, .3, .35, .2, .2, .2].reduce((s, a, h) =>
+      s + a * .12 * Math.min(1, (t - at) / .01) * Math.exp(-(t - at) / 2) * Math.sin(2 * Math.PI * hz(m) * (h + 1) * t + m), 0)), 0);
+  });
+  const watched = [...new Set([...expectations.flat(), ...strikes.map(s => s[1])])];
+  let next = 0;
+  for (let end = size; end <= signal.length && next < expectations.length; end += 800) {
+    const window = signal.subarray(end - size, end), levels = {};
+    for (const m of watched) levels[m] = ctx.hear(window, sr, m);
+    if (f(expectations[next], levels)) next++;
+  }
+  return next;
+}
+test('kalın Do’nun üst sesleri basılmamış Sol’ü çaldırmaz', () => {
+  assert.equal(performance_([[.2, 48], [.2, 64]], [[48, 64], [67]]), 1);
+  assert.equal(performance_([[.2, 48], [.2, 64], [.8, 67]], [[48, 64], [67]]), 2);
+});
+test('iki el 0,3 saniye arayla basılsa da sayılır', () => {
+  assert.equal(performance_([[.2, 48], [.5, 64]], [[48, 64]]), 1);
+});
+
+test('iki el parçaları baştan sona: her olay bir kez ilerler', () => {
+  const sr = 48000, size = 8192, beatSec = .5;
+  for (const song of SONGS) {
+    const list = ctx.events(song);
+    if (!list.some(e => e.notes.length > 1)) continue;
+    // a key is released a little early, as a finger must lift before pressing it again
+    const keys = [];
+    for (const hand of [song.left, song.right]) {
+      let t = 0;
+      for (const n of hand ? ctx.parse(hand) : []) {
+        if (n.m !== null) keys.push({ m: n.m, at: .2 + t * beatSec, dur: n.beats * beatSec * .85 });
+        t += n.beats;
+      }
+    }
+    const signal = new Float32Array(size + Math.ceil(sr * (list.at(-1).beat * beatSec + 3)));
+    for (const { m, at, dur } of keys) {
+      const from = size + Math.round(at * sr), n = Math.round((dur + .08) * sr);
+      for (let i = 0; i < n && from + i < signal.length; i++) {
+        const t = i / sr, env = Math.min(1, t / .01) * Math.exp(-t / 1.2) * Math.min(1, Math.max(0, (dur + .08 - t) / .08));
+        [1, .6, .35].forEach((a, h) => signal[from + i] += a * .15 * env * Math.sin(2 * Math.PI * hz(m) * (h + 1) * t + m));
+      }
+    }
+    const f = ctx.createFollower(), watched = [...new Set(list.flatMap(e => e.notes))], times = [];
+    for (let end = size; end <= signal.length && times.length < list.length; end += 800) {
+      const window = signal.subarray(end - size, end), heardNow = {};
+      for (const m of watched) heardNow[m] = ctx.hear(window, sr, m);
+      if (f(list[times.length].notes, heardNow)) times.push((end - size) / sr - .2);
+    }
+    // each advance must happen at its own onset: not early, at most 0.3 s late
+    const wrong = list.findIndex((e, i) => !(times[i] - e.beat * beatSec >= 0 && times[i] - e.beat * beatSec < .3));
+    assert.equal(wrong, -1, `${song.title}: olay ${wrong} (${list[wrong]?.notes}) ${times[wrong]?.toFixed(2)}s, beklenen ${list[wrong]?.beat * beatSec}s`);
+  }
 });

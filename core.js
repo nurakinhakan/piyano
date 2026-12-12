@@ -32,13 +32,13 @@ function createNoteGate() {
       if (++age <= 4) low = rms;
       // a rise expires unless the pitch is confirmed soon after it, so a cough does not count
       else if (struck) { if (--struck === 0) low = rms; }
-      else if (rms >= low * 1.5 && rms >= 0.02) { struck = 8; count = 0; }
+      else if (rms >= low * 1.4 && rms >= 0.014) { struck = 8; count = 0; }
       else low = Math.min(low, rms);
     }
     if (midi !== candidate) { candidate = midi; count = 0; }
     if (midi === null || ++count < 3) return null;
     // without a new strike, the same note or its octave is just the old sound decaying
-    if (last !== null && !struck && (midi === last || Math.abs(midi - last) === 12)) return null;
+    if (last !== null && !struck && (midi === last || (Math.abs(midi - last) === 12 && age > 10))) return null;
     last = midi; age = 0; low = rms; struck = 0;
     return midi;
   };
@@ -75,20 +75,25 @@ function hear(buf, sampleRate, midi) {
 }
 
 // heard = {midi: hear(...)} for every note of the song, one call per frame.
-// Advances once every expected note was freshly struck: louder than it was a quarter second ago.
-// shortcut: 1.5x rise, 15-frame memory and 12-frame hold, tune on the real keyboard
+// A note "rose" when it is louder than a quarter second ago; the expected notes may rise up to half a second apart.
+// shortcut: 1.5x rise and frame windows (15 memory, 30 apart, 12 hold), tune on the real keyboard
 function createFollower() {
-  const past = {}, held = {};
-  let frames = 0;
+  const past = {}, streak = {}, rose = {};
+  let t = 0, hold = 0;
   return (notes, heard) => {
-    for (const m in heard) if (held[m]) held[m]--;
-    const fresh = notes.every(m => !held[m] && heard[m].on && heard[m].level >= (past[m]?.length ? Math.min(...past[m]) : 0) * 1.5);
-    frames = fresh ? frames + 1 : 0;
-    const done = frames >= 3;
-    if (done) { for (const m of notes) held[m] = 12; frames = 0; }
+    t++;
+    if (hold) hold--;
     for (const m in heard) {
-      // right after a strike the level is still climbing inside the analysis window
-      past[m] = held[m] ? [heard[m].level] : [...(past[m] || []), heard[m].level].slice(-15);
+      const { on, level } = heard[m], floor = past[m]?.length ? Math.min(...past[m]) : 0;
+      streak[m] = !hold && on && level >= floor * 1.5 ? (streak[m] || 0) + 1 : 0;
+      if (streak[m] >= 3) rose[m] = t;
+    }
+    const done = notes.every(m => heard[m].on && t - rose[m] < 30);
+    // after a strike every level is still climbing inside the analysis window, shared overtones included
+    if (done) hold = 12;
+    for (const m in heard) {
+      if (done) delete rose[m];
+      past[m] = hold ? [heard[m].level] : [...(past[m] || []), heard[m].level].slice(-15);
     }
     return done;
   };
