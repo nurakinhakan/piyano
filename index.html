@@ -63,20 +63,25 @@ function detectPitch(buf, sampleRate) {
 }
 function freqToMidi(hz) { return Math.round(69 + 12 * Math.log2(hz / 440)); }
 
-// One strike = one note. The same note counts again only after silence or a new rise in volume.
+// One strike = one note. The same note counts again only after real silence or a new rise in volume.
+// shortcut: fixed volume and frame thresholds, tune on the real keyboard if notes double or drop
 function createNoteGate() {
-  let candidate = null, count = 0, last = null, age = 0, low = 0, struck = false;
+  let candidate = null, count = 0, last = null, age = 0, low = 0, struck = 0, quiet = 0;
   return (midi, rms) => {
-    if (midi === null && rms < 0.01) last = null;
+    quiet = rms < 0.005 ? quiet + 1 : 0;
+    if (quiet >= 10) last = null;
     if (last !== null) {
-      // shortcut: fixed thresholds (4 frames, 1.5x), tune on the real keyboard if notes double or drop
       if (++age <= 4) low = rms;
-      else if (rms >= low * 1.5) struck = true;
+      // a rise expires unless the pitch is confirmed soon after it, so a cough does not count
+      else if (struck) { if (--struck === 0) low = rms; }
+      else if (rms >= low * 1.5 && rms >= 0.02) { struck = 8; count = 0; }
       else low = Math.min(low, rms);
     }
     if (midi !== candidate) { candidate = midi; count = 0; }
-    if (midi === null || ++count < 3 || (midi === last && !struck)) return null;
-    last = midi; age = 0; low = rms; struck = false;
+    if (midi === null || ++count < 3) return null;
+    // without a new strike, the same note or its octave is just the old sound decaying
+    if (last !== null && !struck && (midi === last || Math.abs(midi - last) === 12)) return null;
+    last = midi; age = 0; low = rms; struck = 0;
     return midi;
   };
 }
@@ -214,7 +219,7 @@ async function start() {
   } catch (e) {
     stop();
     $('msg').textContent = e.name === 'NotAllowedError'
-      ? 'Mikrofon izni gerekli. Ayarlar > Safari > Mikrofon. Sonra tekrar Başla.'
+      ? 'Mikrofon izni gerekli. Safari\'de adres çubuğundaki menüden Web Sitesi Ayarları > Mikrofon > İzin Ver (ya da Ayarlar > Safari > Mikrofon). Sonra sayfayı yenile; ana ekran uygulamasıysa kapatıp yeniden aç.'
       : 'Mikrofon açılamadı (' + e.name + '). Tekrar dene.';
   }
 }

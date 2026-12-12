@@ -20,10 +20,26 @@ test('tutulan ses bir kez, yeni vuruş tekrar sayılır', () => {
   const run = (m, levels) => levels.map(r => g(m, r)).filter(v => v !== null);
   assert.deepEqual(run(64, [.2,.2,.2,.18,.15,.12,.1]), [64]);
   assert.deepEqual(run(64, [.25,.24,.22]), [64]);
-  assert.deepEqual(run(null, [0]).concat(run(64, [.1,.1,.1])), [64]);
+  assert.deepEqual(run(null, Array(12).fill(0)).concat(run(64, [.1,.1,.1])), [64]);
   assert.deepEqual(run(65, [.1,.1]), []);
 });
 test('bozuk kayıt sıfırlanır', () => {
   for (const t of [null, '{', '{"right":"a"}'])
     assert.equal(JSON.stringify(ctx.loadStats(t)), '{"right":0,"wrong":0,"totalMs":0}');
+});
+
+// plays [midi, rms] frames through a fresh gate and returns the counted notes
+const heard = frames => { const g = ctx.createNoteGate(); return frames.map(([m, r]) => g(m, r)).filter(v => v !== null); };
+const times = (n, m, r) => Array.from({length: n}, () => [m, r]);
+const struckE = [...times(6, 64, .2), ...times(6, 64, .05)];
+
+test('sessizlik eşiğinde dalgalanan kuyruk tekrar sayılmaz', () => {
+  const hover = Array.from({length: 20}, () => [[null, .008], ...times(3, 64, .012)]).flat();
+  assert.deepEqual(heard([...struckE, ...times(6, 64, .012), ...hover]), [64]);
+});
+test('sönerken oktav sıçraması yeni nota değildir', () => {
+  assert.deepEqual(heard([...struckE, ...times(6, 76, .045), ...times(6, 64, .04)]), [64]);
+});
+test('tek bir gürültü patlaması sonradan notayı tekrar saydırmaz', () => {
+  assert.deepEqual(heard([...struckE, ...times(3, null, .12), ...times(10, null, .05), ...times(6, 64, .045)]), [64]);
 });
