@@ -349,7 +349,7 @@ function rhythm(id) {
 let peak = 0, heardLog = [];
 // consecutive frames with the same reading, so a flickering note shows up
 function logReading(rms, hz) {
-  if (rms < 0.002) { if (heardLog.at(-1)?.note !== '—') heardLog.push({ note: '—', frames: 0, hz: 0, max: 0 }); }
+  if (rms < 0.0007) { if (heardLog.at(-1)?.note !== '—') heardLog.push({ note: '—', frames: 0, hz: 0, max: 0 }); }
   else {
     const note = hz ? name(freqToMidi(hz)) + (Math.floor(freqToMidi(hz) / 12) - 1) : 'yok';
     if (heardLog.at(-1)?.note !== note) heardLog.push({ note, frames: 0, hz: 0, max: 0 });
@@ -359,13 +359,15 @@ function logReading(rms, hz) {
   heardLog = heardLog.slice(-60);
 }
 const logText = () => heardLog.filter(e => e.note !== '—')
-  .map(e => `${e.note} ${e.hz ? (e.hz / e.frames).toFixed(0) + 'Hz' : ''} x${e.frames} s${(e.max * 1000).toFixed(0)}`).join('\n');
+  .map(e => `${e.note} ${e.hz ? (e.hz / e.frames).toFixed(0) + 'Hz' : ''} x${e.frames} s${(e.max * 1000).toFixed(1)}`).join('\n');
+let filtered = read('piyano.filter') === 'true', micInfo = '';
 function micTest() {
   peak = 0; heardLog = [];
   page('Mikrofon testi', `<div class="card"><p>Üstten mikrofonu aç, telefonu klavyenin hoparlörüne yaklaştır ve sorunlu tuşa (ör. Re) 3 kez ara vererek bas. Sonra “Dökümü kopyala” deyip sohbete yapıştır.</p></div>
     <div class="card" id="readout">Mikrofon kapalı</div>
-    <div class="row"><button id="copy">Dökümü kopyala</button><button id="clear">Temizle</button></div><div class="card"><pre id="log"></pre></div>`, ['home']);
-  $('copy').onclick = () => navigator.clipboard.writeText(logText()).then(() => say('Kopyalandı.'), () => say('Kopyalanamadı; ekran görüntüsü al.'));
+    <div class="row"><button id="filter" aria-pressed="${filtered}">Filtre: ${filtered ? 'açık' : 'kapalı'}</button><button id="copy">Dökümü kopyala</button><button id="clear">Temizle</button></div><div class="card"><pre id="log"></pre></div>`, ['home']);
+  $('filter').onclick = () => { filtered = !filtered; write('piyano.filter', filtered); stopMic(); go('test'); say('Mikrofonu yeniden aç.'); };
+  $('copy').onclick = () => navigator.clipboard.writeText(micInfo + logText()).then(() => say('Kopyalandı.'), () => say('Kopyalanamadı; ekran görüntüsü al.'));
   $('clear').onclick = () => { heardLog = []; peak = 0; $('log').textContent = ''; };
 }
 function showTest(rms, hz, track, context) {
@@ -373,6 +375,7 @@ function showTest(rms, hz, track, context) {
   logReading(rms, hz);
   $('log').textContent = logText();
   const s = track.getSettings?.() || {};
+  micInfo = `filtre=${filtered} yanki=${s.echoCancellation} gurultu=${s.noiseSuppression} kazanc=${s.autoGainControl} hz=${context.sampleRate} en=${(peak * 1000).toFixed(1)}\n`;
   $('readout').innerHTML = [['Seviye', (rms * 1000).toFixed(1)], ['En yüksek', (peak * 1000).toFixed(1)],
     ['Frekans', hz ? hz.toFixed(0) + ' Hz (' + name(freqToMidi(hz)) + ')' : 'yok'], ['Yankı engelleme', s.echoCancellation],
     ['Gürültü engelleme', s.noiseSuppression], ['Otomatik kazanç', s.autoGainControl], ['Örnekleme', context.sampleRate]]
@@ -403,7 +406,7 @@ async function startMic() {
     // created inside the tap, before any await, or iOS keeps it suspended
     const context = audio = new (window.AudioContext || window.webkitAudioContext)();
     const media = await navigator.mediaDevices.getUserMedia(
-      { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      { audio: { echoCancellation: filtered, noiseSuppression: filtered, autoGainControl: filtered } });
     if (audio !== context) { media.getTracks().forEach(t => t.stop()); return; }
     stream = media;
     await context.resume();
