@@ -230,6 +230,19 @@ function songs() {
   for (const b of $('view').querySelectorAll('[data-song]')) b.onclick = () => go('play', { song: b.dataset.song });
 }
 
+// a soft struck-string tone: each overtone is quieter and dies sooner than the one below
+function pianoNote(ctx, freq, t, length) {
+  [1, 0.45, 0.2, 0.1].forEach((level, h) => {
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.frequency.value = freq * (h + 1);
+    gain.gain.setValueAtTime(0, t);
+    gain.gain.linearRampToValueAtTime(level * 0.22, t + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + (length + 0.3) / (1 + h * 0.8));
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(t); osc.stop(t + length + 0.35);
+  });
+}
+
 let showNames = true;
 function play({ song: id, lesson: lessonId }) {
   const song = SONGS.find(s => s.id === id), list = events(song);
@@ -269,13 +282,7 @@ function play({ song: id, lesson: lessonId }) {
       let t = 0.1;
       for (const n of hand ? parse(hand) : []) {
         const length = n.beats * 0.6;
-        if (n.m !== null) {
-          const osc = ctx.createOscillator(), gain = ctx.createGain();
-          osc.type = 'triangle'; osc.frequency.value = 440 * 2 ** ((n.m - 69) / 12);
-          gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(0.25, t + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.01, t + length);
-          osc.connect(gain).connect(ctx.destination); osc.start(t); osc.stop(t + length);
-        }
+        if (n.m !== null) pianoNote(ctx, 440 * 2 ** ((n.m - 69) / 12), t, length);
         t += length;
       }
       end = Math.max(end, t);
@@ -339,14 +346,32 @@ function rhythm(id) {
   show();
 }
 
-let peak = 0;
+let peak = 0, heardLog = [];
+// consecutive frames with the same reading, so a flickering note shows up
+function logReading(rms, hz) {
+  if (rms < 0.002) { if (heardLog.at(-1)?.note !== '—') heardLog.push({ note: '—', frames: 0, hz: 0, max: 0 }); }
+  else {
+    const note = hz ? name(freqToMidi(hz)) + (Math.floor(freqToMidi(hz) / 12) - 1) : 'yok';
+    if (heardLog.at(-1)?.note !== note) heardLog.push({ note, frames: 0, hz: 0, max: 0 });
+  }
+  const last = heardLog.at(-1);
+  last.frames++; last.hz += hz || 0; last.max = Math.max(last.max, rms);
+  heardLog = heardLog.slice(-60);
+}
+const logText = () => heardLog.filter(e => e.note !== '—')
+  .map(e => `${e.note} ${e.hz ? (e.hz / e.frames).toFixed(0) + 'Hz' : ''} x${e.frames} s${(e.max * 1000).toFixed(0)}`).join('\n');
 function micTest() {
-  peak = 0;
-  page('Mikrofon testi', `<div class="card"><p>Üstten mikrofonu aç, telefonu klavyenin hoparlörüne yaklaştır ve orta Do'ya birkaç kez bas. Sonra bu ekranın görüntüsünü al.</p></div>
-    <div class="card" id="readout">Mikrofon kapalı</div>`, ['home']);
+  peak = 0; heardLog = [];
+  page('Mikrofon testi', `<div class="card"><p>Üstten mikrofonu aç, telefonu klavyenin hoparlörüne yaklaştır ve sorunlu tuşa (ör. Re) 3 kez ara vererek bas. Sonra “Dökümü kopyala” deyip sohbete yapıştır.</p></div>
+    <div class="card" id="readout">Mikrofon kapalı</div>
+    <div class="row"><button id="copy">Dökümü kopyala</button><button id="clear">Temizle</button></div><div class="card"><pre id="log"></pre></div>`, ['home']);
+  $('copy').onclick = () => navigator.clipboard.writeText(logText()).then(() => say('Kopyalandı.'), () => say('Kopyalanamadı; ekran görüntüsü al.'));
+  $('clear').onclick = () => { heardLog = []; peak = 0; $('log').textContent = ''; };
 }
 function showTest(rms, hz, track, context) {
   peak = Math.max(peak, rms);
+  logReading(rms, hz);
+  $('log').textContent = logText();
   const s = track.getSettings?.() || {};
   $('readout').innerHTML = [['Seviye', (rms * 1000).toFixed(1)], ['En yüksek', (peak * 1000).toFixed(1)],
     ['Frekans', hz ? hz.toFixed(0) + ' Hz (' + name(freqToMidi(hz)) + ')' : 'yok'], ['Yankı engelleme', s.echoCancellation],
