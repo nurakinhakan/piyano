@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Piyano</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="Piyano">
+<meta name="theme-color" content="#111111">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 17px/1.4 -apple-system, system-ui, sans-serif; margin: 0 auto; max-width: 600px; text-align: center;
+    padding: calc(12px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+  button, select { font: inherit; padding: 10px 16px; margin: 4px; border: 1px solid #888; border-radius: 10px; background: transparent; color: inherit; }
+  button[aria-pressed="true"], #start { background: #1a62d6; border-color: #1a62d6; color: #fff; }
+  svg { width: 100%; max-width: 420px; display: block; margin: 0 auto; }
+  .now { color: #1a62d6; } .done { opacity: .35; }
+  #msg { min-height: 3em; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<nav>
+  <button id="tabRead" aria-pressed="true">Nota okuma</button>
+  <button id="tabSong" aria-pressed="false">Parça</button>
+</nav>
+<button id="start">Başla (mikrofonu aç)</button>
+<p id="heard" aria-live="off">Mikrofon kapalı</p>
+<main id="read">
+  <div id="card"></div>
+  <p id="score"></p>
+</main>
+<main id="song" hidden>
+  <select id="pick" aria-label="Parça seç"></select>
+  <button id="again">Baştan</button>
+  <div id="sheet"></div>
+</main>
+<p id="msg" role="status"></p>
+
+<script id="core">
+// YIN pitch detection, limited to 200-1000 Hz (the app's range is C4-G5)
+function detectPitch(buf, sampleRate) {
+  let energy = 0;
+  for (const v of buf) energy += v * v;
+  if (Math.sqrt(energy / buf.length) < 0.01) return null;
+  const min = Math.floor(sampleRate / 1000), max = Math.ceil(sampleRate / 200), size = buf.length - max - 1;
+  const d = [1];
+  for (let tau = 1, sum = 0; tau <= max + 1; tau++) {
+    let diff = 0;
+    for (let i = 0; i < size; i++) diff += (buf[i] - buf[i + tau]) ** 2;
+    sum += diff;
+    d[tau] = sum ? diff * tau / sum : 1;
+  }
+  for (let t = min; t <= max; t++) {
+    if (d[t] >= 0.15) continue;
+    while (t < max && d[t + 1] < d[t]) t++;
+    const a = d[t - 1], b = d[t], c = d[t + 1], curve = a - 2 * b + c;
+    return sampleRate / (t + (curve ? (a - c) / (2 * curve) : 0));
+  }
+  return null;
+}
+function freqToMidi(hz) { return Math.round(69 + 12 * Math.log2(hz / 440)); }
+
+// One strike = one note. The same note counts again only after silence or a new rise in volume.
+function createNoteGate() {
+  let candidate = null, count = 0, last = null, age = 0, low = 0, struck = false;
+  return (midi, rms) => {
+    if (midi === null && rms < 0.01) last = null;
+    if (last !== null) {
+      // shortcut: fixed thresholds (4 frames, 1.5x), tune on the real keyboard if notes double or drop
+      if (++age <= 4) low = rms;
+      else if (rms >= low * 1.5) struck = true;
+      else low = Math.min(low, rms);
+    }
+    if (midi !== candidate) { candidate = midi; count = 0; }
+    if (midi === null || ++count < 3 || (midi === last && !struck)) return null;
+    last = midi; age = 0; low = rms; struck = false;
+    return midi;
+  };
+}
+
+function loadStats(text) {
+  try {
+    const s = JSON.parse(text);
+    if ([s.right, s.wrong, s.totalMs].every(n => Number.isFinite(n) && n >= 0))
+      return { right: s.right, wrong: s.wrong, totalMs: s.totalMs };
+  } catch (e) {}
+  return { right: 0, wrong: 0, totalMs: 0 };
+}
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const NAMES = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+const name = m => NAMES[m % 12];
+const RANGE = [60, 62, 64, 65, 67, 69, 71, 72, 74, 76, 77, 79];
+
+// --- staff ---
+// diatonic step: C4 = 28, bottom line E4 = 30 (natural notes only)
+const step = m => 7 * (Math.floor(m / 12) - 1) + [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6][m % 12];
+function staff(notes, width, classes = []) {
+  const y = s => 90 - (s - 30) * 6;
+  const line = (x1, x2, yy) => `<line x1="${x1}" x2="${x2}" y1="${yy}" y2="${yy}" stroke="currentColor"/>`;
+  let out = [30, 32, 34, 36, 38].map(s => line(0, width, y(s))).join('') +
+    `<text x="2" y="92" font-size="56" fill="currentColor">𝄞</text>`;
+  const gap = (width - 50) / notes.length;
+  notes.forEach((m, i) => {
+    const x = 50 + gap * (i + 0.5), s = step(m), cy = y(s), up = s < 34;
+    out += `<g class="${classes[i] || ''}">` + (s <= 28 ? line(x - 11, x + 11, y(28)) : '') +
+      `<ellipse cx="${x}" cy="${cy}" rx="7" ry="5.5" fill="currentColor"/>` +
+      `<line x1="${x + (up ? 6.5 : -6.5)}" x2="${x + (up ? 6.5 : -6.5)}" y1="${cy}" y2="${cy + (up ? -34 : 34)}" stroke="currentColor" stroke-width="1.5"/></g>`;
+  });
+  return `<svg viewBox="0 0 ${width} 135" role="img" aria-label="Porte">${out}</svg>`;
+}
+
+// --- note reading ---
+let stats;
+try { stats = loadStats(localStorage.getItem('piyano.stats')); } catch (e) { stats = loadStats(null); }
+let target, shownAt, missed;
+function save() { try { localStorage.setItem('piyano.stats', JSON.stringify(stats)); } catch (e) {} }
+function showScore() {
+  $('score').textContent = `Doğru: ${stats.right} · Yanlış: ${stats.wrong}` +
+    (stats.right ? ` · Ortalama: ${(stats.totalMs / stats.right / 1000).toFixed(1)} sn` : '');
+}
+function nextCard() {
+  const choices = RANGE.filter(m => m !== target);
+  target = choices[Math.floor(Math.random() * choices.length)];
+  shownAt = Date.now(); missed = false;
+  $('card').innerHTML = staff([target], 150);
+  showScore();
+}
+
+// --- songs: [midi, beats]; beats are unused until the rhythm stage ---
+const parse = text => text.trim().split(/\s+/).map(t => { const [m, b] = t.split(':'); return [+m, +(b || 1)]; });
+const SONGS = {
+  'Neşeye Övgü': parse('64 64 65 67 67 65 64 62 60 60 62 64 64:1.5 62:.5 62:2 64 64 65 67 67 65 64 62 60 60 62 64 62:1.5 60:.5 60:2'),
+  'Daha Dün Annemizin': parse('60 60 67 67 69 69 67:2 65 65 64 64 62 62 60:2 67 67 65 65 64 64 62:2 67 67 65 65 64 64 62:2 60 60 67 67 69 69 67:2 65 65 64 64 62 62 60:2'),
+  'Frère Jacques': parse('67 69 71 67 67 69 71 67 71 72 74:2 71 72 74:2 74:.5 76:.5 74:.5 72:.5 71 67 74:.5 76:.5 74:.5 72:.5 71 67 67 62 67:2 67 62 67:2'),
+};
+let at = 0;
+function showSong() {
+  const notes = SONGS[$('pick').value].map(n => n[0]);
+  let html = '';
+  for (let i = 0; i < notes.length; i += 8) {
+    const row = notes.slice(i, i + 8);
+    // pad the last row so note spacing stays the same
+    html += staff(row, 50 + 40 * row.length, row.map((_, j) => i + j < at ? 'done' : i + j === at ? 'now' : ''))
+      .replace('<svg ', `<svg style="width:${(50 + 40 * row.length) / 3.7}%;margin:0" `);
+  }
+  $('sheet').innerHTML = html;
+  $('msg').textContent = at === notes.length ? 'Bitti! 🎉' : '';
+  $('sheet').querySelector('.now')?.scrollIntoView({ block: 'nearest' });
+}
+
+// --- input ---
+function play(midi) {
+  $('heard').textContent = 'Duyduğum: ' + name(midi);
+  if (!$('read').hidden) {
+    if (midi === target) {
+      stats.right++; stats.totalMs += Math.min(Date.now() - shownAt, 30000);
+      save(); nextCard(); $('msg').textContent = '✓ Doğru';
+    } else {
+      if (!missed) { stats.wrong++; missed = true; save(); showScore(); }
+      $('msg').textContent = `Duyduğum: ${name(midi)}. ${midi % 12 === target % 12 ? 'Nota doğru, oktav farklı.' : 'Tekrar dene.'}`;
+    }
+    return;
+  }
+  const notes = SONGS[$('pick').value];
+  if (at === notes.length) return;
+  if (midi === notes[at][0]) { at++; showSong(); }
+  else $('msg').textContent = `Duyduğum: ${name(midi)}. ${midi % 12 === notes[at][0] % 12 ? 'Nota doğru, oktav farklı.' : 'Tekrar dene.'}`;
+}
+
+// --- microphone ---
+let audio, stream, frame;
+function stop() {
+  cancelAnimationFrame(frame);
+  stream?.getTracks().forEach(t => t.stop());
+  if (audio) { audio.onstatechange = null; audio.close(); }
+  audio = stream = null;
+  $('start').hidden = false;
+  $('heard').textContent = 'Mikrofon kapalı';
+}
+async function start() {
+  stop();
+  $('start').hidden = true;
+  $('msg').textContent = '';
+  try {
+    // created inside the tap, before any await, or iOS keeps it suspended
+    const context = audio = new (window.AudioContext || window.webkitAudioContext)();
+    const media = await navigator.mediaDevices.getUserMedia(
+      { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    if (audio !== context) { media.getTracks().forEach(t => t.stop()); return; }
+    stream = media;
+    await context.resume();
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 2048;
+    context.createMediaStreamSource(media).connect(analyser);
+    context.onstatechange = () => { if (context.state !== 'running') stop(); };
+    media.getAudioTracks()[0].onended = stop;
+    const buf = new Float32Array(analyser.fftSize), gate = createNoteGate();
+    shownAt = Date.now();
+    $('heard').textContent = 'Dinliyorum…';
+    (function listen() {
+      analyser.getFloatTimeDomainData(buf);
+      const rms = Math.sqrt(buf.reduce((s, v) => s + v * v, 0) / buf.length);
+      const hz = detectPitch(buf, context.sampleRate);
+      const midi = gate(hz === null ? null : freqToMidi(hz), rms);
+      if (midi !== null) play(midi);
+      frame = requestAnimationFrame(listen);
+    })();
+  } catch (e) {
+    stop();
+    $('msg').textContent = e.name === 'NotAllowedError'
+      ? 'Mikrofon izni gerekli. Ayarlar > Safari > Mikrofon. Sonra tekrar Başla.'
+      : 'Mikrofon açılamadı (' + e.name + '). Tekrar dene.';
+  }
+}
+
+// --- wiring ---
+for (const title in SONGS) $('pick').add(new Option(title));
+function tab(song) {
+  $('read').hidden = song; $('song').hidden = !song;
+  $('tabRead').setAttribute('aria-pressed', !song); $('tabSong').setAttribute('aria-pressed', song);
+  $('msg').textContent = '';
+  if (song) showSong(); else shownAt = Date.now();
+}
+$('tabRead').onclick = () => tab(false);
+$('tabSong').onclick = () => tab(true);
+$('pick').onchange = $('again').onclick = () => { at = 0; showSong(); };
+$('start').onclick = start;
+document.addEventListener('visibilitychange', () => { if (document.hidden && audio) stop(); });
+nextCard();
+</script>
+</body>
+</html>
