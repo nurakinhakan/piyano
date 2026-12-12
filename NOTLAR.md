@@ -15,7 +15,7 @@ iPhone'dan açılan, gerçek klavyeyi mikrofonla dinleyen piyano kursu. Hedef: n
 | `core.js` | nota algılama ve saf mantık |
 | `app.js` | ekranlar, mikrofon, çizim |
 | `index.html`, `style.css` | arayüz |
-| `test/` | `node --test` (24 test geçiyor) |
+| `test/` | `node --test` (28 test geçiyor) |
 
 Kurallar: kütüphane yok, arayüz Türkçe. Yayında `index.html` içindeki `?v=` sayısını artır.
 
@@ -23,7 +23,7 @@ Kurallar: kütüphane yok, arayüz Türkçe. Yayında `index.html` içindeki `?v
 - Var: sağ el, sol el, iki el, ritim dersleri; nota okuma; “Dinle”; mikrofon testi ve “Filtre” düğmesi.
 - iPhone'da denendi: ses geliyor ama **çok kısık** (binde 2-4). Mikrofon testinde Do, Re, Mi doğru tanındı.
 
-- Aşama 1 (`asama-1` dalı): ders yolu ve kilit, adım sonunda yıldız + Devam, günlük seri. Sırada aşama 2 (dinlerken takip) ve 3 (akış modu), tasarım `docs/superpowers/specs/2026-12-12-yol-yildiz-akis-design.md`.
+- Aşama 1: ders yolu ve kilit, adım sonunda yıldız + Devam, günlük seri. Sırada aşama 2 (dinlerken takip) ve 3 (akış modu), tasarım `docs/superpowers/specs/2026-12-12-yol-yildiz-akis-design.md`.
 
 ## Açık sorunlar
 1. Sağ el Re için “doğru duymuyor” dendi. Nasıl yanlış olduğu henüz bilinmiyor (başka nota mı, tepkisiz mi, art arda ikinci Re mi).
@@ -31,6 +31,9 @@ Kurallar: kütüphane yok, arayüz Türkçe. Yayında `index.html` içindeki `?v
 3. Eşikler son indirildikten sonra gerçek telefonda denenmedi. Oda gürültüsünün nota sanılıp sanılmadığına bakılmalı.
 4. Sol el ve iki el algılaması gerçek klavyede hiç denenmedi.
 5. “Dinle” sesi yumuşatıldı, henüz dinlenip onaylanmadı.
+
+6. Parça yıldızı mikrofonun doğruluğuna bağlı: doğru çalınca 3 yıldız geliyor mu, telefonda bakılmalı.
+7. "Parçalar"dan bir parça bitirmek, o parçanın dersini yolda açar (öncekiler kilitli olsa da).
 
 ## Küçük eksikler
 - Elin yer değiştirdiği parçalarda portede parmak numarası yok.
