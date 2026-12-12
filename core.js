@@ -110,10 +110,38 @@ function scoreTaps(expected, taps, tolerance) {
 }
 
 function loadProgress(text) {
+  const fresh = { done: [], weak: {}, stars: {}, lastDay: '', streak: 0 };
   try {
     const p = JSON.parse(text);
     if (Array.isArray(p.done) && p.weak && typeof p.weak === 'object')
-      return { done: p.done.filter(x => typeof x === 'string'), weak: p.weak };
+      return {
+        done: p.done.filter(x => typeof x === 'string'), weak: p.weak,
+        stars: Object.fromEntries(Object.entries(p.stars || {}).filter(([, n]) => [1, 2, 3].includes(n))),
+        lastDay: typeof p.lastDay === 'string' ? p.lastDay : '',
+        streak: Number.isInteger(p.streak) && p.streak > 0 ? p.streak : 0,
+      };
   } catch (e) {}
-  return { done: [], weak: {} };
+  return fresh;
 }
+
+const ratioStars = (good, total) => good >= total * 0.9 ? 3 : good >= total * 0.7 ? 2 : 1;
+const rhythmStars = fails => fails === 0 ? 3 : fails <= 2 ? 2 : 1;
+// a step finished before stars existed counts as one star
+const stepStars = (progress, key) => progress.stars[key] || (progress.done.includes(key) ? 1 : 0);
+function setStars(progress, key, n) {
+  progress.stars[key] = Math.max(n, progress.stars[key] || 0);
+  if (!progress.done.includes(key)) progress.done.push(key);
+}
+const lessonStars = (progress, keys) => Math.min(...keys.map(k => stepStars(progress, k)));
+// a lesson that was ever started stays open, so old progress is never locked away
+const isOpen = (progress, lessons, i) => i === 0 || progress.done.includes(lessons[i - 1].id) ||
+  progress.done.some(k => k === lessons[i].id || k.startsWith(lessons[i].id + ':'));
+
+const localDay = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+const dayBefore = day => new Date(Date.parse(day) - 864e5).toISOString().slice(0, 10);
+function bumpStreak(progress, today) {
+  if (progress.lastDay === today) return;
+  progress.streak = progress.lastDay === dayBefore(today) ? progress.streak + 1 : 1;
+  progress.lastDay = today;
+}
+const streakNow = (progress, today) => [today, dayBefore(today)].includes(progress.lastDay) ? progress.streak : 0;

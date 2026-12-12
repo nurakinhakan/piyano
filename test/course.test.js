@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs');
 // loaded as a function: a vm context makes the audio loops several times slower
 const src = ['core.js', 'lessons.js'].map(f => fs.readFileSync(__dirname + '/../' + f, 'utf8')).join('\n');
-const { ctx, SONGS, LESSONS } = new Function(src + ';return { SONGS, LESSONS, ctx: { detectPitch, freqToMidi, hear, createFollower, scoreTaps, loadProgress, parse, events } }')();
+const { ctx, SONGS, LESSONS } = new Function(src + ';return { SONGS, LESSONS, ctx: { detectPitch, freqToMidi, hear, createFollower, scoreTaps, loadProgress, parse, events, ratioStars, rhythmStars, stepStars, setStars, lessonStars, isOpen, localDay, bumpStreak, streakNow } }')();
 const hz = m => 440 * 2 ** ((m - 69) / 12);
 const mix = (midis, sr, n = 8192) => Float32Array.from({length: n}, (_, i) =>
   midis.reduce((t, m) => t + [1, .6, .35].reduce((s, a, h) => s + a * .15 * Math.sin(2 * Math.PI * hz(m) * (h + 1) * i / sr + m), 0), 0));
@@ -80,8 +80,8 @@ test('ritim puanlaması: her vuruş bir kez eşleşir', () => {
 
 test('bozuk ilerleme kaydı sıfırlanır', () => {
   for (const t of [null, '{', '{"done":5}', '{"done":[],"weak":null}'])
-    assert.equal(JSON.stringify(ctx.loadProgress(t)), '{"done":[],"weak":{}}');
-  assert.equal(JSON.stringify(ctx.loadProgress('{"done":["a"],"weak":{"60":2}}')), '{"done":["a"],"weak":{"60":2}}');
+    assert.equal(JSON.stringify(ctx.loadProgress(t)), '{"done":[],"weak":{},"stars":{},"lastDay":"","streak":0}');
+  assert.equal(JSON.stringify(ctx.loadProgress('{"done":["a"],"weak":{"60":2}}')), '{"done":["a"],"weak":{"60":2},"stars":{},"lastDay":"","streak":0}');
 });
 
 test('tutulan basın üst sesleri basılmamış notayı çaldırmaz (Do3 tutulurken Sol4, beklenen Do4)', () => {
@@ -158,4 +158,34 @@ test('iki el parçaları baştan sona: her olay bir kez ilerler', () => {
 test('kısık iki sesli çalış da tanınır', () => {
   const quiet = mix([48, 64], 48000).map(v => v * .02);
   for (const m of [48, 64]) assert.ok(ctx.hear(quiet, 48000, m).on, String(m));
+});
+
+test('yıldız eşikleri', () => {
+  assert.deepEqual([ctx.ratioStars(9, 10), ctx.ratioStars(7, 10), ctx.ratioStars(0, 10)], [3, 2, 1]);
+  assert.deepEqual([0, 1, 2, 3].map(ctx.rhythmStars), [3, 2, 2, 1]);
+});
+
+test('yıldız: eski kayıt 1, en iyi kalır, bozuk değer yok sayılır', () => {
+  const p = ctx.loadProgress('{"done":["a:drill"],"weak":{},"stars":{"b":7,"c":"x","d":null}}');
+  assert.equal(ctx.stepStars(p, 'a:drill'), 1);
+  assert.deepEqual(['b', 'c', 'd'].map(k => ctx.stepStars(p, k)), [0, 0, 0]);
+  ctx.setStars(p, 'a:drill', 3); ctx.setStars(p, 'a:drill', 2);
+  assert.equal(ctx.stepStars(p, 'a:drill'), 3);
+  assert.equal(ctx.lessonStars(p, ['a:drill', 'a:x']), 0);
+});
+
+test('kilit: biten, öncesi biten ya da başlanmış ders açık', () => {
+  const ls = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+  const p = ctx.loadProgress('{"done":["a","d:drill"],"weak":{}}');
+  assert.deepEqual(ls.map((_, i) => ctx.isOpen(p, ls, i)), [true, true, false, true]);
+});
+
+test('seri ay ve yıl sınırında sürer, ara verince sıfırlanır', () => {
+  const p = ctx.loadProgress(null);
+  for (const d of ['2026-12-31', '2026-12-31', '2027-01-01']) ctx.bumpStreak(p, d);
+  assert.equal(ctx.streakNow(p, '2027-01-02'), 2);
+  assert.equal(ctx.streakNow(p, '2027-01-03'), 0);
+  ctx.bumpStreak(p, '2027-01-05');
+  assert.equal(p.streak, 1);
+  assert.equal(ctx.localDay(new Date(2027, 0, 5, 0, 30)), '2027-01-05');
 });
