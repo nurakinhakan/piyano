@@ -26,7 +26,7 @@
   <button id="tabRead" aria-pressed="true">Nota okuma</button>
   <button id="tabSong" aria-pressed="false">Parça</button>
 </nav>
-<button id="start">Başla (mikrofonu aç)</button>
+<button id="start">Mikrofonu aç</button>
 <p id="heard" aria-live="off">Mikrofon kapalı</p>
 <main id="read">
   <div id="card"></div>
@@ -185,12 +185,12 @@ function stop() {
   stream?.getTracks().forEach(t => t.stop());
   if (audio) { audio.onstatechange = null; audio.close(); }
   audio = stream = null;
-  $('start').hidden = false;
+  $('start').textContent = 'Mikrofonu aç';
   $('heard').textContent = 'Mikrofon kapalı';
 }
 async function start() {
   stop();
-  $('start').hidden = true;
+  $('start').textContent = 'Mikrofonu kapat';
   $('msg').textContent = '';
   try {
     // created inside the tap, before any await, or iOS keeps it suspended
@@ -235,7 +235,7 @@ function tab(song) {
 $('tabRead').onclick = () => tab(false);
 $('tabSong').onclick = () => tab(true);
 $('pick').onchange = $('again').onclick = () => { at = 0; showSong(); };
-$('start').onclick = start;
+$('start').onclick = () => audio ? stop() : start();
 document.addEventListener('visibilitychange', () => { if (document.hidden && audio) stop(); });
 nextCard();
 </script>
