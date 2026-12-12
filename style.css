@@ -20,7 +20,11 @@ meter { width: 80px; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 10px 0; }
 .row button[aria-pressed="true"] { border: 2px solid var(--accent); }
 svg { display: block; width: 100%; max-width: 560px; margin: 0 auto; color: var(--ink); }
-svg .now { color: var(--accent); } svg .done { opacity: .3; }
+svg .now { color: var(--accent); } svg .ok { color: var(--ok); } svg .bad { color: #e0443e; }
+#strip { transition: transform .25s ease-out; }
+.steps { display: flex; gap: 4px; margin: 6px 0; }
+.steps span { flex: 1; height: 6px; border-radius: 3px; background: var(--line); }
+.steps span.on { background: var(--accent); }
 progress { width: 100%; accent-color: var(--accent); }
 #msg { min-height: 1.5em; text-align: center; font-weight: 500; }
 #beat { font-size: 64px; text-align: center; line-height: 1.2; }

@@ -145,3 +145,36 @@ function bumpStreak(progress, today) {
   progress.lastDay = today;
 }
 const streakNow = (progress, today) => [today, dayBefore(today)].includes(progress.lastDay) ? progress.streak : 0;
+
+const stepKeys = l => [l.drill && 'drill', l.rhythm && 'rhythm', ...(l.songs || [])].filter(Boolean).map(s => `${l.id}:${s}`);
+// one job per screen; only the screens with a key give stars
+function lessonScreens(lesson, lessons) {
+  const known = new Set(lessons.slice(0, lessons.indexOf(lesson)).flatMap(l => l.drill || []));
+  const fresh = (lesson.drill || []).filter(m => !known.has(m));
+  return [
+    ...lesson.text.map((_, i) => ({ type: 'learn', i })),
+    ...(fresh.length ? [{ type: 'press', notes: fresh }] : []),
+    ...stepKeys(lesson).map(key => {
+      const step = key.split(':')[1];
+      return step === 'drill' || step === 'rhythm' ? { type: step, key } : { type: 'song', song: step, key };
+    }),
+    { type: 'end' },
+  ];
+}
+// a half-finished lesson resumes at its first step without stars
+function startScreen(screens, progress, lesson) {
+  const open = stepKeys(lesson).filter(k => !stepStars(progress, k));
+  if (!open.length || open.length === stepKeys(lesson).length) return 0;
+  return screens.findIndex(s => s.key === open[0]);
+}
+function soundingAt(song, beat) {
+  const out = [];
+  for (const hand of [song.right, song.left]) {
+    let t = 0;
+    for (const n of hand ? parse(hand) : []) {
+      if (n.m !== null && beat >= t && beat < t + n.beats) out.push(n.m);
+      t += n.beats;
+    }
+  }
+  return out;
+}

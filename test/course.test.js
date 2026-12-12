@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs');
 // loaded as a function: a vm context makes the audio loops several times slower
 const src = ['core.js', 'lessons.js'].map(f => fs.readFileSync(__dirname + '/../' + f, 'utf8')).join('\n');
-const { ctx, SONGS, LESSONS } = new Function(src + ';return { SONGS, LESSONS, ctx: { detectPitch, freqToMidi, hear, createFollower, scoreTaps, loadProgress, parse, events, ratioStars, rhythmStars, stepStars, setStars, lessonStars, isOpen, localDay, bumpStreak, streakNow } }')();
+const { ctx, SONGS, LESSONS } = new Function(src + ';return { SONGS, LESSONS, ctx: { detectPitch, freqToMidi, hear, createFollower, scoreTaps, loadProgress, parse, events, ratioStars, rhythmStars, stepStars, setStars, lessonStars, isOpen, localDay, bumpStreak, streakNow, stepKeys, lessonScreens, startScreen, soundingAt } }')();
 const hz = m => 440 * 2 ** ((m - 69) / 12);
 const mix = (midis, sr, n = 8192) => Float32Array.from({length: n}, (_, i) =>
   midis.reduce((t, m) => t + [1, .6, .35].reduce((s, a, h) => s + a * .15 * Math.sin(2 * Math.PI * hz(m) * (h + 1) * i / sr + m), 0), 0));
@@ -188,4 +188,23 @@ test('seri ay ve yıl sınırında sürer, ara verince sıfırlanır', () => {
   ctx.bumpStreak(p, '2027-01-05');
   assert.equal(p.streak, 1);
   assert.equal(ctx.localDay(new Date(2027, 0, 5, 0, 30)), '2027-01-05');
+});
+
+test('ders ekranları: metin, yalnız yeni notalar, adımlar, son', () => {
+  const l = LESSONS.find(x => x.id === 'r2'), s = ctx.lessonScreens(l, LESSONS);
+  assert.deepEqual(s.map(x => x.type), ['learn', 'learn', 'learn', 'press', 'drill', 'song', 'end']);
+  assert.deepEqual(s[3].notes, [62, 64]);
+  assert.deepEqual(ctx.stepKeys(l), ['r2:drill', 'r2:buns']);
+  assert.equal(s[5].key, 'r2:buns');
+});
+
+test('yarım ders yıldızsız adımdan sürer, yeni ve bitmiş ders baştan', () => {
+  const l = LESSONS.find(x => x.id === 'r2'), s = ctx.lessonScreens(l, LESSONS);
+  const at = done => ctx.startScreen(s, ctx.loadProgress(JSON.stringify({ done, weak: {} })), l);
+  assert.deepEqual([at([]), at(['r2:drill']), at(['r2:drill', 'r2:buns'])], [0, 5, 0]);
+});
+
+test('şu an duyulan notalar iki elden', () => {
+  const song = { right: 'E4 r D4:2', left: 'C3:4' };
+  assert.deepEqual([0, 1.5, 2.9, 4].map(b => ctx.soundingAt(song, b)), [[64, 48], [48], [62, 48], []]);
 });
