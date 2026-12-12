@@ -10,6 +10,30 @@ const stats = loadStats(read('piyano.stats'));
 const progress = loadProgress(read('piyano.progress'));
 const isDone = id => progress.done.includes(id);
 function markDone(id) { if (!isDone(id)) { progress.done.push(id); write('piyano.progress', progress); } }
+const starText = n => '★'.repeat(n) + '☆'.repeat(3 - n);
+const stepKeys = l => steps(l).map(([s]) => `${l.id}:${s}`);
+function complete(keys, stars) {
+  for (const k of keys) setStars(progress, k, stars);
+  bumpStreak(progress, localDay(new Date()));
+  for (const l of LESSONS) if (stepKeys(l).every(isDone)) markDone(l.id);
+  write('piyano.progress', progress);
+}
+function goStep(lessonId, s) {
+  if (s === 'drill' || s === 'rhythm') go(s, lessonId);
+  else go('play', { song: s, lesson: lessonId });
+}
+const resultHtml = (stars, lessonId) => `<p class="stars" role="img" aria-label="3 üzerinden ${stars} yıldız">${starText(stars)}</p>
+  <div class="row"><button id="tekrar">Tekrar</button><button id="devam" class="primary">${lessonId ? 'Devam ›' : 'Parçalara dön'}</button></div>`;
+function wireResult(lessonId, again) {
+  $('tekrar').onclick = again;
+  $('devam').onclick = () => {
+    if (!lessonId) return go('songs');
+    const l = LESSONS.find(x => x.id === lessonId), open = steps(l).find(([s]) => !stepStars(progress, `${l.id}:${s}`));
+    if (open) return goStep(l.id, open[0]);
+    const n = LESSONS[LESSONS.indexOf(l) + 1];
+    if (n) go('lesson', n.id); else go('home');
+  };
+}
 
 // --- drawing ---
 // diatonic step: C4 = 28
@@ -109,13 +133,19 @@ function page(title, html, back) {
 }
 
 function home() {
-  const next = LESSONS.find(l => !isDone(l.id));
-  let html = `<div class="card"><p>Her gün 10-15 dakika çalış. Telefonu klavyenin yanına koy ve üstten 🎤 ile mikrofonu aç.</p><button id="mictest">Mikrofon testi</button></div>`, part;
+  const open = i => isOpen(progress, LESSONS, i);
+  const next = LESSONS.find((l, i) => open(i) && !isDone(l.id));
+  const streak = streakNow(progress, localDay(new Date()));
+  let html = `<p class="streak">${streak ? `🔥 ${streak} gün` : 'Bugün bir adım bitir, serin başlasın.'}</p>
+    <div class="card"><p>Her gün 10-15 dakika çalış. Telefonu klavyenin yanına koy ve üstten 🎤 ile mikrofonu aç.</p><button id="mictest">Mikrofon testi</button></div>`, part;
   LESSONS.forEach((l, i) => {
-    if (l.part !== part) html += `<h2>${part = l.part}</h2>`;
-    html += `<button class="item${l === next ? ' next' : ''}" data-lesson="${l.id}"><span>${i + 1}</span><b>${l.title}</b><i>${isDone(l.id) ? '✓' : l === next ? 'Sıradaki' : ''}</i></button>`;
+    if (l.part !== part) html += `${part ? '</div>' : ''}<h2>${part = l.part}</h2><div class="path">`;
+    const stars = lessonStars(progress, stepKeys(l));
+    const state = !open(i) ? '🔒' : l === next ? '▶ Devam' : isDone(l.id) ? (stars ? starText(stars) : '✓') : '›';
+    html += `<button class="item${l === next ? ' next' : ''}${isDone(l.id) ? ' finished' : ''}" data-lesson="${l.id}"${open(i) ? '' : ' disabled'}><span>${i + 1}</span><b>${l.title}</b><i>${state}</i></button>`;
   });
-  if (!next) html += `<div class="card"><p>🎉 Tüm dersleri bitirdin.</p></div>`;
+  html += '</div>';
+  if (LESSONS.every(l => isDone(l.id))) html += `<div class="card"><p>🎉 Tüm dersleri bitirdin.</p></div>`;
   page('Dersler', html);
   $('mictest').onclick = () => go('test');
   for (const b of $('view').querySelectorAll('[data-lesson]')) b.onclick = () => go('lesson', b.dataset.lesson);
@@ -125,22 +155,13 @@ function steps(l) {
   return [l.drill && ['drill', 'Nota alıştırması'], l.rhythm && ['rhythm', 'Ritim alıştırması'],
     ...(l.songs || []).map(s => [s, 'Parça: ' + SONGS.find(x => x.id === s).title])].filter(Boolean);
 }
-function finishStep(l, stepId) {
-  markDone(`${l.id}:${stepId}`);
-  if (steps(l).every(([s]) => isDone(`${l.id}:${s}`))) markDone(l.id);
-}
 function lesson(id) {
   const l = LESSONS.find(x => x.id === id);
   const picture = l.fingers ? `<div class="card">${keyboard(Object.keys(l.fingers).map(Number), l.fingers)}</div>` : '';
   page(l.title, `<div class="card">${l.text.map(t => `<p>${t}</p>`).join('')}</div>${picture}<h2>Adımlar</h2>` +
-    steps(l).map(([s, t]) => `<button class="item" data-step="${s}"><b>${t}</b><i>${isDone(`${l.id}:${s}`) ? '✓' : '›'}</i></button>`).join('') +
+    steps(l).map(([s, t]) => `<button class="item" data-step="${s}"><b>${t}</b><i>${stepStars(progress, `${l.id}:${s}`) ? starText(stepStars(progress, `${l.id}:${s}`)) : '›'}</i></button>`).join('') +
     `<div class="row">${isDone(l.id) ? nextButton(l) : '<button id="force">Dersi bitti say</button>'}</div>`, ['home']);
-  for (const b of $('view').querySelectorAll('[data-step]')) b.onclick = () => {
-    const s = b.dataset.step;
-    if (s === 'drill') go('drill', l.id);
-    else if (s === 'rhythm') go('rhythm', l.id);
-    else go('play', { song: s, lesson: l.id });
-  };
+  for (const b of $('view').querySelectorAll('[data-step]')) b.onclick = () => goStep(l.id, b.dataset.step);
   if ($('force')) $('force').onclick = () => { markDone(l.id); go('lesson', l.id); };
   if ($('next')) $('next').onclick = () => go('lesson', $('next').dataset.to);
 }
@@ -183,23 +204,25 @@ function cards(pool, hint, answered) {
 
 function drill(id) {
   const l = LESSONS.find(x => x.id === id), goal = l.drill.length === 1 ? 5 : 12;
-  let count = 0;
+  let count = 0, asked = 0;
   page('Alıştırma', `<progress id="bar" max="${goal}" value="0"></progress><div class="card" id="card"></div><div id="keys"></div>
     <div class="row"><button id="skip">Geç</button></div>`, ['lesson', id]);
   // the keyboard hint disappears after the first few answers
   // only answers found at the first try count, so guessing keys does not pass
   const c = cards(l.drill, () => count < 4, firstTry => {
+    asked++;
     if (firstTry) $('bar').value = ++count;
     if (count < goal) return true;
-    finishStep(l, 'drill');
+    const stars = ratioStars(goal, asked);
+    complete([`${l.id}:drill`], stars);
     onNote = null;
     say('🎉 Alıştırma tamam!');
-    $('card').innerHTML = `<p style="text-align:center">${goal} doğru cevap.</p><div class="row"><button id="done" class="primary">Derse dön</button></div>`;
+    $('card').innerHTML = `<p style="text-align:center">${goal} doğru cevap.</p>${resultHtml(stars, id)}`;
     $('keys').innerHTML = ''; $('skip').hidden = true;
-    $('done').onclick = () => go('lesson', id);
+    wireResult(id, () => go('drill', id));
     return false;
   });
-  $('skip').onclick = c.skip;
+  $('skip').onclick = () => { asked++; c.skip(); };
 }
 
 let clefChoice = 'right', alwaysHint = false;
@@ -224,7 +247,7 @@ function songs() {
   let html = '', level;
   for (const s of SONGS) {
     if (s.level !== level) html += `<h2>${level = s.level}</h2>`;
-    html += `<button class="item" data-song="${s.id}"><b>${s.title}</b><i>${isDone('song:' + s.id) ? '✓' : '›'}</i></button>`;
+    html += `<button class="item" data-song="${s.id}"><b>${s.title}</b><i>${stepStars(progress, 'song:' + s.id) ? starText(stepStars(progress, 'song:' + s.id)) : '›'}</i></button>`;
   }
   page('Parçalar', html);
   for (const b of $('view').querySelectorAll('[data-song]')) b.onclick = () => go('play', { song: b.dataset.song });
@@ -248,8 +271,9 @@ function play({ song: id, lesson: lessonId }) {
   const song = SONGS.find(s => s.id === id), list = events(song);
   const twoAtOnce = list.some(e => e.notes.length > 1);
   let at = 0, player = null;
+  const missed = new Set();
   page(song.title, `<div class="row"><button id="listen">▶ Dinle</button><button id="again">⟲ Baştan</button>
-    <button id="skip">Geç</button><button id="names" aria-pressed="${showNames}">Nota adları</button></div><div id="sheet"></div>`,
+    <button id="skip">Geç</button><button id="names" aria-pressed="${showNames}">Nota adları</button></div><div id="result"></div><div id="sheet"></div>`,
     lessonId ? ['lesson', lessonId] : ['songs']);
   const draw = () => {
     $('sheet').innerHTML = sheet(song, at, showNames);
@@ -259,19 +283,27 @@ function play({ song: id, lesson: lessonId }) {
     if (at >= list.length) return;
     at++; draw(); say('');
     if (at < list.length) return;
-    markDone('song:' + id);
-    for (const l of LESSONS) if (l.songs?.includes(id)) finishStep(l, id);
+    const stars = ratioStars(list.length - missed.size, list.length);
+    complete(['song:' + id, ...LESSONS.filter(l => l.songs?.includes(id)).map(l => `${l.id}:${id}`)], stars);
     say('🎉 Parça bitti!');
+    $('result').innerHTML = `<div class="card">${resultHtml(stars, lessonId)}</div>`;
+    wireResult(lessonId, restart);
+    $('result').scrollIntoView({ block: 'center', behavior: 'smooth' });
   };
+  const restart = () => { at = 0; missed.clear(); $('result').innerHTML = ''; say(''); draw(); resetListening(); };
+  const skip = () => { if (at < list.length) missed.add(at); advance(); };
   const silence = () => { if (player) { player.close(); player = null; $('listen').textContent = '▶ Dinle'; } };
   if (twoAtOnce) chord = { expected: () => list[at]?.notes, all: [...new Set(list.flatMap(e => e.notes))], advance };
   else onNote = m => {
     if (at >= list.length) return;
-    if (m === list[at].notes[0]) advance();
-    else say(`Duyduğum: ${name(m)}. Beklenen: ${name(list[at].notes[0])}${m % 12 === list[at].notes[0] % 12 ? ' (başka oktav)' : ''}.`);
+    const want = list[at].notes[0];
+    if (m === want) return advance();
+    // the right note in another octave is not held against the player
+    if (m % 12 !== want % 12) missed.add(at);
+    say(`Duyduğum: ${name(m)}. Beklenen: ${name(want)}${m % 12 === want % 12 ? ' (başka oktav)' : ''}.`);
   };
-  $('again').onclick = () => { at = 0; say(''); draw(); resetListening(); };
-  $('skip').onclick = advance;
+  $('again').onclick = restart;
+  $('skip').onclick = skip;
   $('names').onclick = () => { showNames = !showNames; $('names').setAttribute('aria-pressed', showNames); draw(); };
   $('listen').onclick = () => {
     if (player) return silence();
@@ -297,9 +329,9 @@ function play({ song: id, lesson: lessonId }) {
 
 function rhythm(id) {
   const l = LESSONS.find(x => x.id === id), BEAT = 750, TITLE = { 1: '♩ 1', 2: '𝅗𝅥 2', 4: '𝅝 4' };
-  let round = 0, frame = null, start = 0, taps = [], clicks = null;
+  let round = 0, fails = 0, frame = null, start = 0, taps = [], clicks = null;
   page('Ritim', `<div class="card"><p id="round"></p><div class="values" id="values"></div><div id="beat"></div></div>
-    <button id="tap" class="primary">Başlat</button>`, ['lesson', id]);
+    <button id="tap" class="primary">Başlat</button><div id="result"></div>`, ['lesson', id]);
   const show = () => {
     $('round').textContent = `Tur ${round + 1} / ${l.rhythm.length}. Her kutu bir nota; sayı kaç vuruş sürdüğü.`;
     $('values').innerHTML = l.rhythm[round].map(b => `<span style="width:${b * 44}px">${TITLE[b]}</span>`).join('');
@@ -311,12 +343,14 @@ function rhythm(id) {
     const hits = scoreTaps(expected, taps, 250), ok = hits === expected.length && taps.length <= expected.length + 1;
     $('tap').textContent = 'Başlat';
     say(ok ? '✓ Harika, tam zamanında!' : `${expected.length} notanın ${hits} tanesi zamanında. Bir daha dene.`);
-    if (!ok) return;
+    if (!ok) return fails++;
     if (++round < l.rhythm.length) return show();
-    finishStep(l, 'rhythm');
+    const stars = rhythmStars(fails);
+    complete([`${l.id}:rhythm`], stars);
     say('🎉 Ritim alıştırması tamam!');
-    $('tap').textContent = 'Derse dön';
-    $('tap').onclick = () => go('lesson', id);
+    $('tap').hidden = true;
+    $('result').innerHTML = `<div class="card">${resultHtml(stars, id)}</div>`;
+    wireResult(id, () => go('rhythm', id));
   };
   $('tap').onpointerdown = () => {
     if (round >= l.rhythm.length) return;
