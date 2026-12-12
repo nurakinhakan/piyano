@@ -1,0 +1,114 @@
+// YIN pitch detection, limited to 100-1000 Hz (C3-G5)
+function detectPitch(buf, sampleRate) {
+  let energy = 0;
+  for (const v of buf) energy += v * v;
+  if (Math.sqrt(energy / buf.length) < 0.01) return null;
+  const min = Math.floor(sampleRate / 1000), max = Math.ceil(sampleRate / 100), size = buf.length - max - 1;
+  const d = [1];
+  for (let tau = 1, sum = 0; tau <= max + 1; tau++) {
+    let diff = 0;
+    for (let i = 0; i < size; i++) diff += (buf[i] - buf[i + tau]) ** 2;
+    sum += diff;
+    d[tau] = sum ? diff * tau / sum : 1;
+  }
+  for (let t = min; t <= max; t++) {
+    if (d[t] >= 0.15) continue;
+    while (t < max && d[t + 1] < d[t]) t++;
+    const a = d[t - 1], b = d[t], c = d[t + 1], curve = a - 2 * b + c;
+    return sampleRate / (t + (curve ? (a - c) / (2 * curve) : 0));
+  }
+  return null;
+}
+function freqToMidi(hz) { return Math.round(69 + 12 * Math.log2(hz / 440)); }
+
+// One strike = one note. The same note counts again only after real silence or a new rise in volume.
+// shortcut: fixed volume and frame thresholds, tune on the real keyboard if notes double or drop
+function createNoteGate() {
+  let candidate = null, count = 0, last = null, age = 0, low = 0, struck = 0, quiet = 0;
+  return (midi, rms) => {
+    quiet = rms < 0.005 ? quiet + 1 : 0;
+    if (quiet >= 10) last = null;
+    if (last !== null) {
+      if (++age <= 4) low = rms;
+      // a rise expires unless the pitch is confirmed soon after it, so a cough does not count
+      else if (struck) { if (--struck === 0) low = rms; }
+      else if (rms >= low * 1.5 && rms >= 0.02) { struck = 8; count = 0; }
+      else low = Math.min(low, rms);
+    }
+    if (midi !== candidate) { candidate = midi; count = 0; }
+    if (midi === null || ++count < 3) return null;
+    // without a new strike, the same note or its octave is just the old sound decaying
+    if (last !== null && !struck && (midi === last || Math.abs(midi - last) === 12)) return null;
+    last = midi; age = 0; low = rms; struck = 0;
+    return midi;
+  };
+}
+
+function loadStats(text) {
+  try {
+    const s = JSON.parse(text);
+    if ([s.right, s.wrong, s.totalMs].every(n => Number.isFinite(n) && n >= 0))
+      return { right: s.right, wrong: s.wrong, totalMs: s.totalMs };
+  } catch (e) {}
+  return { right: 0, wrong: 0, totalMs: 0 };
+}
+
+// Is an expected note sounding? Used for two hands, where one-pitch detection cannot work.
+function hear(buf, sampleRate, midi) {
+  const f = 440 * 2 ** ((midi - 69) / 12), n = buf.length;
+  const amps = [];
+  for (let h = 1; h <= 3; h++) {
+    const k = 2 * Math.cos(2 * Math.PI * f * h / sampleRate);
+    let a = 0, b = 0;
+    for (let i = 0; i < n; i++) {
+      const v = buf[i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / n)) + k * a - b;
+      b = a; a = v;
+    }
+    amps.push(4 * Math.sqrt(Math.max(0, a * a + b * b - k * a * b)) / n);
+  }
+  let energy = 0;
+  for (const v of buf) energy += v * v;
+  const rms = Math.sqrt(energy / buf.length), second = [...amps].sort((x, y) => y - x)[1];
+  // "on" needs two harmonics: one alone can belong to another note (G3 and D4 share one).
+  // "level" is the fundamental, so another note's shared overtone cannot look like a new strike.
+  return { level: amps[0], on: rms >= 0.01 && second >= 0.2 * rms };
+}
+
+// heard = {midi: hear(...)} for every note of the song, one call per frame.
+// Advances once every expected note was freshly struck: louder than it was a quarter second ago.
+// shortcut: 1.5x rise, 15-frame memory and 12-frame hold, tune on the real keyboard
+function createFollower() {
+  const past = {}, held = {};
+  let frames = 0;
+  return (notes, heard) => {
+    for (const m in heard) if (held[m]) held[m]--;
+    const fresh = notes.every(m => !held[m] && heard[m].on && heard[m].level >= (past[m]?.length ? Math.min(...past[m]) : 0) * 1.5);
+    frames = fresh ? frames + 1 : 0;
+    const done = frames >= 3;
+    if (done) { for (const m of notes) held[m] = 12; frames = 0; }
+    for (const m in heard) {
+      // right after a strike the level is still climbing inside the analysis window
+      past[m] = held[m] ? [heard[m].level] : [...(past[m] || []), heard[m].level].slice(-15);
+    }
+    return done;
+  };
+}
+
+function scoreTaps(expected, taps, tolerance) {
+  const free = [...taps];
+  return expected.filter(t => {
+    const i = free.findIndex(x => Math.abs(x - t) <= tolerance);
+    if (i < 0) return false;
+    free.splice(i, 1);
+    return true;
+  }).length;
+}
+
+function loadProgress(text) {
+  try {
+    const p = JSON.parse(text);
+    if (Array.isArray(p.done) && p.weak && typeof p.weak === 'object')
+      return { done: p.done.filter(x => typeof x === 'string'), weak: p.weak };
+  } catch (e) {}
+  return { done: [], weak: {} };
+}

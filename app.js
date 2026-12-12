@@ -1,0 +1,401 @@
+const $ = id => document.getElementById(id);
+const NAMES = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+const name = m => NAMES[m % 12];
+const FINGERS = { ...LH, ...RH };
+
+// --- storage ---
+const read = key => { try { return localStorage.getItem(key); } catch (e) { return null; } };
+const write = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} };
+const stats = loadStats(read('piyano.stats'));
+const progress = loadProgress(read('piyano.progress'));
+const isDone = id => progress.done.includes(id);
+function markDone(id) { if (!isDone(id)) { progress.done.push(id); write('piyano.progress', progress); } }
+
+// --- drawing ---
+// diatonic step: C4 = 28
+const step = m => 7 * (Math.floor(m / 12) - 1) + [0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6][m % 12];
+const line = (x1, y1, x2, y2, w = 1) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="currentColor" stroke-width="${w}"/>`;
+const label = (x, y, text, size = 11) => `<text x="${x}" y="${y}" font-size="${size}" text-anchor="middle" fill="currentColor">${text}</text>`;
+const TREBLE = { top: 38, lines: [30, 32, 34, 36, 38], middle: 34, clef: '𝄞', size: 46, dy: 38 };
+const BASS = { top: 26, lines: [18, 20, 22, 24, 26], middle: 22, clef: '𝄢', size: 34, dy: 26 };
+
+function noteSvg(clef, top, x, m, beats) {
+  const s = step(m), y = d => top + (clef.top - d) * 5, cy = y(s), up = s < clef.middle;
+  let out = '';
+  for (let d = clef.lines[0] - 2; d >= s; d -= 2) out += line(x - 10, y(d), x + 10, y(d));
+  for (let d = clef.top + 2; d <= s; d += 2) out += line(x - 10, y(d), x + 10, y(d));
+  out += `<ellipse cx="${x}" cy="${cy}" rx="6" ry="4.7" fill="${beats >= 2 ? 'none' : 'currentColor'}" stroke="currentColor" stroke-width="1.8"/>`;
+  const sx = x + (up ? 6 : -6), end = cy + (up ? -30 : 30);
+  if (beats < 4) out += line(sx, cy, sx, end, 1.5);
+  if (beats === 0.5) out += line(sx, end, sx + 7, end + (up ? 10 : -10), 2.5);
+  if (beats === 1.5) out += `<circle cx="${x + 10}" cy="${cy - 2}" r="2" fill="currentColor"/>`;
+  return out;
+}
+
+// two measures per row; both hands share the beat positions so they line up
+function sheet(song, at, names) {
+  const hands = [['right', TREBLE], ['left', BASS]].filter(([h]) => song[h]);
+  const list = events(song), total = Math.max(...hands.map(([h]) => parse(song[h]).reduce((t, n) => t + n.beats, 0)));
+  const beatX = b => 44 + b * 41 + (b >= 4 ? 8 : 0), height = hands.length * 100 + 10;
+  let html = '';
+  for (let start = 0; start < total; start += 8) {
+    let out = '';
+    hands.forEach(([hand, clef], k) => {
+      const top = 34 + k * 100, fingers = hand === 'right' ? RH : LH;
+      const positioned = parse(song[hand]).every(n => n.m === null || fingers[n.m]);
+      for (let i = 0; i < 5; i++) out += line(2, top + i * 10, 386, top + i * 10, 0.7);
+      out += `<text x="4" y="${top + clef.dy}" font-size="${clef.size}" fill="currentColor">${clef.clef}</text>`;
+      for (const b of [4, 8]) out += line(beatX(b) - (b === 8 ? -2 : 8), top, beatX(b) - (b === 8 ? -2 : 8), top + 40);
+      let t = 0;
+      for (const n of parse(song[hand])) {
+        const beat = t; t += n.beats;
+        if (beat < start || beat >= start + 8) continue;
+        const x = beatX(beat - start) + 14;
+        if (n.m === null) { out += `<rect x="${beatX(beat - start) + 70}" y="${top + 10}" width="16" height="5" fill="currentColor"/>`; continue; }
+        const i = list.findIndex(e => e.beat === beat);
+        out += `<g class="${i < at ? 'done' : i === at ? 'now' : ''}">` + noteSvg(clef, top, x, n.m, n.beats) +
+          (positioned ? label(x, top - 16, fingers[n.m], 10) : '') +
+          (names ? label(x, top + 66, name(n.m)) : '') + '</g>';
+      }
+    });
+    const current = list[at] && list[at].beat >= start && list[at].beat < start + 8;
+    html += `<div class="card"${current ? ' id="current"' : ''}><svg viewBox="0 0 390 ${height}" role="img" aria-label="Nota satırı">${out}</svg></div>`;
+  }
+  return html;
+}
+
+function single(m) {
+  const clef = m >= 60 ? TREBLE : BASS;
+  let out = '';
+  for (let i = 0; i < 5; i++) out += line(2, 30 + i * 10, 158, 30 + i * 10, 0.8);
+  out += `<text x="6" y="${30 + clef.dy}" font-size="${clef.size}" fill="currentColor">${clef.clef}</text>` + noteSvg(clef, 30, 95, m, 1);
+  return `<svg viewBox="0 0 160 100" style="max-width:300px" role="img" aria-label="Portede bir nota">${out}</svg>`;
+}
+
+// keyboard picture: highlighted keys, note names, finger numbers
+function keyboard(marked, fingers = {}) {
+  const lo = Math.min(...marked) < 60 ? 48 : 60;
+  const hi = Math.max(...marked) >= 60 ? (Math.max(...marked) > 72 ? 79 : 72) : 59;
+  const whites = [];
+  for (let m = lo; m <= hi; m++) if (![1, 3, 6, 8, 10].includes(m % 12)) whites.push(m);
+  const w = 34;
+  let out = '', blacks = '';
+  whites.forEach((m, i) => {
+    const on = marked.includes(m);
+    out += `<rect x="${i * w}" y="0" width="${w}" height="110" rx="3" fill="${on ? 'var(--accent)' : '#fff'}" stroke="#555"/>` +
+      `<g style="color:${on ? '#fff' : '#333'}">` + label(i * w + w / 2, 102, name(m), 12) + (on && fingers[m] ? label(i * w + w / 2, 84, fingers[m], 16) : '') + '</g>';
+    if (m === 60) out += `<circle cx="${i * w + w / 2}" cy="72" r="3" fill="${on ? '#fff' : '#2457d6'}"/>`;
+    if (![4, 11].includes(m % 12) && i < whites.length - 1) blacks += `<rect x="${(i + 1) * w - 10}" y="0" width="20" height="65" rx="2" fill="#222"/>`;
+  });
+  return `<svg viewBox="-1 -1 ${whites.length * w + 2} 112" role="img" aria-label="Klavyede tuşun yeri">${out}${blacks}</svg>`;
+}
+
+// --- screens ---
+let screen = { id: 'home' }, onNote = null, chord = null, leave = () => {};
+const say = text => { $('msg').textContent = text; };
+function go(id, arg) {
+  leave(); leave = () => {}; onNote = null; chord = null; say('');
+  screen = { id, arg };
+  SCREENS[id](arg);
+  resetListening();
+  for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-current', b.dataset.go === id ? 'page' : 'false');
+  window.scrollTo(0, 0);
+}
+function page(title, html, back) {
+  $('title').textContent = title;
+  $('view').innerHTML = html;
+  $('back').hidden = !back;
+  $('back').onclick = back ? () => go(...back) : null;
+}
+
+function home() {
+  const next = LESSONS.find(l => !isDone(l.id));
+  let html = `<div class="card"><p>Her gün 10-15 dakika çalış. Telefonu klavyenin yanına koy ve üstten 🎤 ile mikrofonu aç.</p></div>`, part;
+  LESSONS.forEach((l, i) => {
+    if (l.part !== part) html += `<h2>${part = l.part}</h2>`;
+    html += `<button class="item${l === next ? ' next' : ''}" data-lesson="${l.id}"><span>${i + 1}</span><b>${l.title}</b><i>${isDone(l.id) ? '✓' : l === next ? 'Sıradaki' : ''}</i></button>`;
+  });
+  if (!next) html += `<div class="card"><p>🎉 Tüm dersleri bitirdin.</p></div>`;
+  page('Dersler', html);
+  for (const b of $('view').querySelectorAll('[data-lesson]')) b.onclick = () => go('lesson', b.dataset.lesson);
+}
+
+function steps(l) {
+  return [l.drill && ['drill', 'Nota alıştırması'], l.rhythm && ['rhythm', 'Ritim alıştırması'],
+    ...(l.songs || []).map(s => [s, 'Parça: ' + SONGS.find(x => x.id === s).title])].filter(Boolean);
+}
+function finishStep(l, stepId) {
+  markDone(`${l.id}:${stepId}`);
+  if (steps(l).every(([s]) => isDone(`${l.id}:${s}`))) markDone(l.id);
+}
+function lesson(id) {
+  const l = LESSONS.find(x => x.id === id);
+  const picture = l.fingers ? `<div class="card">${keyboard(Object.keys(l.fingers).map(Number), l.fingers)}</div>` : '';
+  page(l.title, `<div class="card">${l.text.map(t => `<p>${t}</p>`).join('')}</div>${picture}<h2>Adımlar</h2>` +
+    steps(l).map(([s, t]) => `<button class="item" data-step="${s}"><b>${t}</b><i>${isDone(`${l.id}:${s}`) ? '✓' : '›'}</i></button>`).join('') +
+    `<div class="row">${isDone(l.id) ? nextButton(l) : '<button id="force">Dersi bitti say</button>'}</div>`, ['home']);
+  for (const b of $('view').querySelectorAll('[data-step]')) b.onclick = () => {
+    const s = b.dataset.step;
+    if (s === 'drill') go('drill', l.id);
+    else if (s === 'rhythm') go('rhythm', l.id);
+    else go('play', { song: s, lesson: l.id });
+  };
+  if ($('force')) $('force').onclick = () => { markDone(l.id); go('lesson', l.id); };
+  if ($('next')) $('next').onclick = () => go('lesson', $('next').dataset.to);
+}
+function nextButton(l) {
+  const n = LESSONS[LESSONS.indexOf(l) + 1];
+  return n ? `<button id="next" class="primary" data-to="${n.id}">Sonraki ders ›</button>` : '';
+}
+
+// one note card, used by lesson drills and by the free reading trainer
+function cards(pool, hint, answered) {
+  let target, shownAt, missed;
+  const next = () => {
+    const choices = pool.length > 1 ? pool.filter(m => m !== target) : pool;
+    const bag = choices.flatMap(m => Array(1 + Math.min(progress.weak[m] || 0, 4)).fill(m));
+    target = bag[Math.floor(Math.random() * bag.length)];
+    shownAt = Date.now(); missed = false;
+    $('card').innerHTML = single(target);
+    $('keys').innerHTML = hint() ? keyboard([target], FINGERS) : '';
+  };
+  const correct = () => {
+    stats.right++; stats.totalMs += Math.min(Date.now() - shownAt, 30000); write('piyano.stats', stats);
+    if (!missed && progress.weak[target]) { progress.weak[target]--; write('piyano.progress', progress); }
+    say(`✓ Doğru: ${name(target)}`);
+    if (answered() !== false) next();
+  };
+  onNote = m => {
+    if (m === target) return correct();
+    if (!missed) {
+      missed = true; stats.wrong++; progress.weak[target] = (progress.weak[target] || 0) + 1;
+      write('piyano.stats', stats); write('piyano.progress', progress);
+      $('keys').innerHTML = keyboard([target], FINGERS);
+    }
+    say(`Duyduğum: ${name(m)}. ${m % 12 === target % 12 ? 'Nota doğru ama başka oktav.' : 'Mavi tuşa bas.'}`);
+  };
+  next();
+  return { skip: next };
+}
+
+function drill(id) {
+  const l = LESSONS.find(x => x.id === id), goal = l.drill.length === 1 ? 5 : 12;
+  let count = 0;
+  page('Alıştırma', `<progress id="bar" max="${goal}" value="0"></progress><div class="card" id="card"></div><div id="keys"></div>
+    <div class="row"><button id="skip">Geç</button></div>`, ['lesson', id]);
+  // the keyboard hint disappears after the first few answers
+  const c = cards(l.drill, () => count < 4, () => {
+    $('bar').value = ++count;
+    if (count < goal) return true;
+    finishStep(l, 'drill');
+    onNote = null;
+    say('🎉 Alıştırma tamam!');
+    $('card').innerHTML = `<p style="text-align:center">${goal} doğru cevap.</p><div class="row"><button id="done" class="primary">Derse dön</button></div>`;
+    $('keys').innerHTML = ''; $('skip').hidden = true;
+    $('done').onclick = () => go('lesson', id);
+    return false;
+  });
+  $('skip').onclick = c.skip;
+}
+
+let clefChoice = 'right', alwaysHint = false;
+function readTrainer() {
+  const learned = [...new Set(LESSONS.filter(l => l.drill && (isDone(l.id) || isDone(`${l.id}:drill`))).flatMap(l => l.drill))];
+  const hand = (filter, basics) => [...new Set([...basics, ...learned.filter(filter)])];
+  const right = hand(m => m >= 60, [60, 62, 64]), left = hand(m => m < 60, [48, 50, 52]);
+  const pool = { right, left, both: [...right, ...left] }[clefChoice];
+  const score = () => `Doğru: ${stats.right} · Yanlış: ${stats.wrong}` + (stats.right ? ` · Ortalama: ${(stats.totalMs / stats.right / 1000).toFixed(1)} sn` : '');
+  page('Nota oku', `<div class="row">${[['right', 'Sağ el'], ['left', 'Sol el'], ['both', 'Karışık']].map(([v, t]) =>
+    `<button data-clef="${v}" aria-pressed="${v === clefChoice}">${t}</button>`).join('')}</div>
+    <div class="card" id="card"></div><div id="keys"></div>
+    <div class="row"><button id="hint" aria-pressed="${alwaysHint}">İpucu</button><button id="skip">Geç</button></div>
+    <p id="score" style="text-align:center">${score()}</p>`);
+  const c = cards(pool, () => alwaysHint, () => { $('score').textContent = score(); });
+  $('skip').onclick = c.skip;
+  $('hint').onclick = () => { alwaysHint = !alwaysHint; go('read'); };
+  for (const b of $('view').querySelectorAll('[data-clef]')) b.onclick = () => { clefChoice = b.dataset.clef; go('read'); };
+}
+
+function songs() {
+  let html = '', level;
+  for (const s of SONGS) {
+    if (s.level !== level) html += `<h2>${level = s.level}</h2>`;
+    html += `<button class="item" data-song="${s.id}"><b>${s.title}</b><i>${isDone('song:' + s.id) ? '✓' : '›'}</i></button>`;
+  }
+  page('Parçalar', html);
+  for (const b of $('view').querySelectorAll('[data-song]')) b.onclick = () => go('play', { song: b.dataset.song });
+}
+
+let showNames = true;
+function play({ song: id, lesson: lessonId }) {
+  const song = SONGS.find(s => s.id === id), list = events(song);
+  const twoAtOnce = list.some(e => e.notes.length > 1);
+  let at = 0, player = null;
+  page(song.title, `<div class="row"><button id="listen">▶ Dinle</button><button id="again">⟲ Baştan</button>
+    <button id="skip">Geç</button><button id="names" aria-pressed="${showNames}">Nota adları</button></div><div id="sheet"></div>`,
+    lessonId ? ['lesson', lessonId] : ['songs']);
+  const draw = () => {
+    $('sheet').innerHTML = sheet(song, at, showNames);
+    $('current')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+  const advance = () => {
+    if (at >= list.length) return;
+    at++; draw(); say('');
+    if (at < list.length) return;
+    markDone('song:' + id);
+    if (lessonId) finishStep(LESSONS.find(l => l.id === lessonId), id);
+    say('🎉 Parça bitti!');
+  };
+  const silence = () => { if (player) { player.close(); player = null; $('listen').textContent = '▶ Dinle'; } };
+  if (twoAtOnce) chord = { expected: () => list[at]?.notes, all: [...new Set(list.flatMap(e => e.notes))], advance };
+  else onNote = m => {
+    if (at >= list.length) return;
+    if (m === list[at].notes[0]) advance();
+    else say(`Duyduğum: ${name(m)}. Beklenen: ${name(list[at].notes[0])}${m % 12 === list[at].notes[0] % 12 ? ' (başka oktav)' : ''}.`);
+  };
+  $('again').onclick = () => { at = 0; say(''); draw(); resetListening(); };
+  $('skip').onclick = advance;
+  $('names').onclick = () => { showNames = !showNames; $('names').setAttribute('aria-pressed', showNames); draw(); };
+  $('listen').onclick = () => {
+    if (player) return silence();
+    stopMic();
+    const ctx = player = new (window.AudioContext || window.webkitAudioContext)();
+    let end = 0;
+    for (const hand of [song.left, song.right]) {
+      let t = 0.1;
+      for (const n of hand ? parse(hand) : []) {
+        const length = n.beats * 0.6;
+        if (n.m !== null) {
+          const osc = ctx.createOscillator(), gain = ctx.createGain();
+          osc.type = 'triangle'; osc.frequency.value = 440 * 2 ** ((n.m - 69) / 12);
+          gain.gain.setValueAtTime(0, t); gain.gain.linearRampToValueAtTime(0.25, t + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.01, t + length);
+          osc.connect(gain).connect(ctx.destination); osc.start(t); osc.stop(t + length);
+        }
+        t += length;
+      }
+      end = Math.max(end, t);
+    }
+    $('listen').textContent = '■ Durdur';
+    say('Ses gelmezse telefonun sessiz modunu kapat.');
+    setTimeout(() => { if (player === ctx) silence(); }, end * 1000);
+  };
+  leave = silence;
+  draw();
+}
+
+function rhythm(id) {
+  const l = LESSONS.find(x => x.id === id), BEAT = 750, TITLE = { 1: '♩ 1', 2: '𝅗𝅥 2', 4: '𝅝 4' };
+  let round = 0, frame = null, start = 0, taps = [];
+  page('Ritim', `<div class="card"><p id="round"></p><div class="values" id="values"></div><div id="beat"></div></div>
+    <button id="tap" class="primary">Başlat</button>`, ['lesson', id]);
+  const show = () => {
+    $('round').textContent = `Tur ${round + 1} / ${l.rhythm.length}. Her kutu bir nota; sayı kaç vuruş sürdüğü.`;
+    $('values').innerHTML = l.rhythm[round].map(b => `<span style="width:${b * 44}px">${TITLE[b]}</span>`).join('');
+    $('beat').textContent = '';
+  };
+  const finish = expected => {
+    frame = null;
+    const hits = scoreTaps(expected, taps, 220), ok = hits === expected.length && taps.length <= expected.length + 1;
+    $('tap').textContent = 'Başlat';
+    say(ok ? '✓ Harika, tam zamanında!' : `${expected.length} notanın ${hits} tanesi zamanında. Bir daha dene.`);
+    if (!ok) return;
+    if (++round < l.rhythm.length) return show();
+    finishStep(l, 'rhythm');
+    say('🎉 Ritim alıştırması tamam!');
+    $('tap').textContent = 'Derse dön';
+    $('tap').onclick = () => go('lesson', id);
+  };
+  $('tap').onpointerdown = () => {
+    if (round >= l.rhythm.length) return;
+    if (frame !== null) { taps.push(performance.now() - start); return; }
+    say(''); taps = [];
+    const pattern = l.rhythm[round], onsets = pattern.map((_, i) => 4 + pattern.slice(0, i).reduce((a, b) => a + b, 0));
+    const expected = onsets.map(b => b * BEAT), total = 4 + pattern.reduce((a, b) => a + b, 0);
+    start = performance.now();
+    $('tap').textContent = 'Dokun';
+    (function tick() {
+      const beat = Math.floor((performance.now() - start) / BEAT);
+      if (beat >= total) return finish(expected);
+      $('beat').textContent = beat < 4 ? `Hazır: ${beat + 1}` : (beat % 4) + 1;
+      [...$('values').children].forEach((el, i) => el.classList.toggle('now', beat >= onsets[i] && beat < onsets[i] + pattern[i]));
+      frame = requestAnimationFrame(tick);
+    })();
+  };
+  leave = () => cancelAnimationFrame(frame);
+  show();
+}
+
+const SCREENS = { home, lesson, drill, rhythm, songs, play, read: readTrainer };
+
+// --- microphone ---
+let audio, stream, micFrame, wake, gate = createNoteGate(), follow = createFollower();
+function resetListening() { gate = createNoteGate(); follow = createFollower(); }
+function stopMic() {
+  cancelAnimationFrame(micFrame);
+  stream?.getTracks().forEach(t => t.stop());
+  if (audio) { audio.onstatechange = null; audio.close(); }
+  wake?.release().catch(() => {});
+  audio = stream = wake = null;
+  $('mic').textContent = '🎤 Aç'; $('mic').setAttribute('aria-pressed', 'false');
+  $('level').value = 0;
+  $('heard').textContent = 'Mikrofon kapalı';
+}
+async function startMic() {
+  stopMic();
+  if (screen.id === 'play') leave();
+  $('mic').textContent = '🎤 Kapat'; $('mic').setAttribute('aria-pressed', 'true');
+  say('');
+  try {
+    // created inside the tap, before any await, or iOS keeps it suspended
+    const context = audio = new (window.AudioContext || window.webkitAudioContext)();
+    const media = await navigator.mediaDevices.getUserMedia(
+      { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    if (audio !== context) { media.getTracks().forEach(t => t.stop()); return; }
+    stream = media;
+    await context.resume();
+    const analyser = context.createAnalyser();
+    // long window for telling two notes apart; single notes use only its newest 2048 samples
+    analyser.fftSize = 8192;
+    const source = context.createMediaStreamSource(media);
+    source.connect(analyser);
+    context.onstatechange = () => { if (context.state !== 'running') stopMic(); };
+    media.getAudioTracks()[0].onended = stopMic;
+    navigator.wakeLock?.request('screen').then(w => { if (audio === context) wake = w; else w.release(); }).catch(() => {});
+    const buf = new Float32Array(analyser.fftSize), recent = buf.subarray(buf.length - 2048);
+    resetListening();
+    $('heard').textContent = 'Dinliyorum…';
+    (function listen() {
+      micFrame = requestAnimationFrame(listen);
+      analyser.getFloatTimeDomainData(buf);
+      const rms = Math.sqrt(recent.reduce((s, v) => s + v * v, 0) / recent.length);
+      $('level').value = rms;
+      if (chord) {
+        const expected = chord.expected();
+        if (!expected) return;
+        const levels = {};
+        for (const m of chord.all) levels[m] = hear(buf, context.sampleRate, m);
+        $('heard').textContent = 'Beklenen: ' + expected.map(name).join(' + ');
+        if (follow(expected, levels)) chord.advance();
+        return;
+      }
+      const hz = detectPitch(recent, context.sampleRate);
+      const midi = gate(hz === null ? null : freqToMidi(hz), rms);
+      if (midi === null) return;
+      $('heard').textContent = 'Duyduğum: ' + name(midi);
+      onNote?.(midi);
+    })();
+  } catch (e) {
+    stopMic();
+    say(e.name === 'NotAllowedError'
+      ? 'Mikrofon izni gerekli. Safari\'de adres çubuğundaki menüden Web Sitesi Ayarları > Mikrofon > İzin Ver. Sonra sayfayı yenile; ana ekran uygulamasıysa kapatıp yeniden aç.'
+      : `Mikrofon açılamadı (${e.name}). Tekrar dene.`);
+  }
+}
+
+$('mic').onclick = () => audio ? stopMic() : startMic();
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => go(b.dataset.go);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && audio) { stopMic(); say('Mikrofon durdu. Devam için 🎤 düğmesine dokun.'); }
+});
+go('home');

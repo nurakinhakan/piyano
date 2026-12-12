@@ -44,3 +44,10 @@ Uygulama parmak numarası ve duruş hatalarını göremez.
 
 ## Plana kalan
 Görsel düzen, eşik değerleri, dosya içi yapı.
+
+## v2: giriş kursu (kullanıcı kararları devretti, 2026-12-12)
+Yukarıdaki "hedef olmayanlar"dan sol el, iki el ve temel ritim artık kapsamda. Diyez/bemol, akor bilgisi, pedal kapsam dışı.
+- 12 ders: sağ el, ritim, sol el (fa anahtarı), iki el. Dersler kilitlenmez; sıradaki vurgulanır.
+- Nota okuma (sağ, sol, karışık; zorlanılan nota daha sık), 12 telifsiz parça, “Dinle”, klavye resmi, parmak numarası.
+- Tek nota: YIN (100-1000 Hz). İki el birlikte: beklenen notaların temel ve üst sesleri aranır (`hear`), yeni vuruş yükselişten anlaşılır. Yaklaşıktır; her yerde “Geç” vardır. Parçalarda oktav ve onikili birliktelik yoktur.
+- Dosyalar: `core.js` (saf mantık), `lessons.js` (içerik), `app.js`, `style.css`.

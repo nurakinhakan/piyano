@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs'), vm = require('vm');
-const html = fs.readFileSync(__dirname + '/../index.html', 'utf8');
+const core = fs.readFileSync(__dirname + '/../core.js', 'utf8');
 const ctx = {}; vm.createContext(ctx);
-vm.runInContext(html.match(/<script id="core">([\s\S]*?)<\/script>/)[1], ctx);
+vm.runInContext(core, ctx);
 const hz = m => 440 * 2 ** ((m - 69) / 12);
 const tone = (m, sr) => Float32Array.from({length: 2048}, (_, i) =>
   [1, .8, .5].reduce((s, a, h) => s + a * .2 * Math.sin(2 * Math.PI * hz(m) * (h + 1) * i / sr), 0));
