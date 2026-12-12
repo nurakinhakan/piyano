@@ -15,7 +15,7 @@ iPhone'dan açılan, gerçek klavyeyi mikrofonla dinleyen piyano kursu. Hedef: n
 | `core.js` | nota algılama ve saf mantık |
 | `app.js` | ekranlar, mikrofon, çizim |
 | `index.html`, `style.css` | arayüz |
-| `test/` | `node --test` (28 test geçiyor) |
+| `test/` | `node --test` (31 test geçiyor) |
 
 Kurallar: kütüphane yok, arayüz Türkçe. Yayında `index.html` içindeki `?v=` sayısını artır.
 
@@ -24,6 +24,8 @@ Kurallar: kütüphane yok, arayüz Türkçe. Yayında `index.html` içindeki `?v
 - iPhone'da denendi: ses geliyor ama **çok kısık** (binde 2-4). Mikrofon testinde Do, Re, Mi doğru tanındı.
 
 - Aşama 1: ders yolu ve kilit, adım sonunda yıldız + Devam, günlük seri. Sırada aşama 2 (dinlerken takip) ve 3 (akış modu), tasarım `docs/superpowers/specs/2026-12-12-yol-yildiz-akis-design.md`.
+
+- A1: ekran ekran ders, akan nota şeridi, yanan klavye, Dinle hızı. Sırada A2 (sayım, heceler, erken/geç, akış modu, bölüm tekrarı). Yol haritası: `docs/superpowers/specs/2026-12-12-yol-haritasi.md`. iPhone'da bakılacak: şeridin kayması, Dinle'de tuşların yanması.
 
 ## Açık sorunlar
 1. Sağ el Re için “doğru duymuyor” dendi. Nasıl yanlış olduğu henüz bilinmiyor (başka nota mı, tepkisiz mi, art arda ikinci Re mi).

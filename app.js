@@ -48,7 +48,7 @@ function noteSvg(clef, top, x, m, beats) {
 // one long strip per song; the note to play sits on a fixed line a third from the left
 const HEAD = 130;
 // shortcut: bar lines every 4 beats, 3/4 and 6/8 need a meter on the song (stage B)
-const noteX = beat => beat * 46 + Math.floor(beat / 4) * 12;
+const noteX = beat => beat * 38 + Math.floor(beat / 4) * 12;
 function sheet(song, names) {
   const hands = [['right', TREBLE], ['left', BASS]].filter(([h]) => song[h]);
   const list = events(song), height = hands.length * 100 + 10;
@@ -235,7 +235,9 @@ function drill(id) {
   const l = LESSONS.find(x => x.id === id), goal = l.drill.length === 1 ? 5 : 12;
   let count = 0, asked = 0;
   page('Alıştırma', `<progress id="bar" max="${goal}" value="0"></progress><div class="card" id="card"></div><div id="keys"></div>
-    <div class="row"><button id="skip">Geç</button></div>`, ['home']);
+    <div class="row">${forceButton(l)}<button id="skip">Geç</button></div>`, ['home']);
+  // the drill cannot be skipped through, so a deaf mic needs a way out here too
+  wireForce(l);
   // the keyboard hint disappears after the first few answers
   // only answers found at the first try count, so guessing keys does not pass
   const c = cards(l.drill, () => count < 4, firstTry => {
@@ -247,7 +249,7 @@ function drill(id) {
     onNote = null;
     say('🎉 Alıştırma tamam!');
     $('card').innerHTML = `<p style="text-align:center">${goal} doğru cevap.</p>${resultHtml(stars, true)}`;
-    $('keys').innerHTML = ''; $('skip').hidden = true;
+    $('keys').innerHTML = ''; $('skip').hidden = true; $('force')?.remove();
     wireResult(flow.next, flow.again);
     return false;
   });
@@ -347,7 +349,7 @@ function play({ song: id, lesson: lessonId }) {
     update();
   };
   const restart = () => { silence(); at = 0; missed.clear(); $('result').innerHTML = ''; say(''); update(); resetListening(); };
-  const skip = () => { if (at < list.length) missed.add(at); advance(); };
+  const skip = () => { silence(); if (at < list.length) missed.add(at); advance(); };
   if (twoAtOnce) chord = { expected: () => list[at]?.notes, all, advance };
   else onNote = m => {
     if (at >= list.length) return;
