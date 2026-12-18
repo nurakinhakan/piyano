@@ -218,3 +218,7 @@ test('şerit konumu sürekli ve geri gitmez (ölçü çizgisinde sıçrama yok)'
 test('şerit, her nota konumundan tam geçer', () => {
   for (let k = 0; k <= 80; k++) assert.equal(ctx.slideX(k / 2), ctx.noteX(k / 2));
 });
+
+test('her ders en az bir parçayla biter', () => {
+  for (const l of LESSONS.filter(x => !x.review)) assert.ok(l.songs && l.songs.length, l.id);
+});
