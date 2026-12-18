@@ -146,7 +146,7 @@ function lesson(arg) {
     bar: `<div class="steps" role="img" aria-label="Ekran ${i + 1} / ${screens.length}">${screens.map((_, k) => `<span${k <= i ? ' class="on"' : ''}></span>`).join('')}</div>` };
   if (s.type === 'drill') return drill(id);
   if (s.type === 'mix') return mix(id);
-  if (s.type === 'part') return play({ song: s.song, lesson: id, from: s.from, to: s.to });
+  if (s.type === 'part') return play({ song: s.song, lesson: id, from: s.from, to: s.to, k: s.k, of: s.of });
   if (s.type === 'rhythm') return rhythm(id);
   if (s.type === 'song') return play({ song: s.song, lesson: id });
   if (s.type === 'press') return press(l, s.notes);
@@ -321,7 +321,7 @@ function pianoNote(ctx, freq, t, length) {
 }
 
 let showNames = true, speed = 1;
-function play({ song: id, lesson: lessonId, from, to }) {
+function play({ song: id, lesson: lessonId, from, to, k, of }) {
   const song = SONGS.find(s => s.id === id), list = events(song);
   const twoAtOnce = list.some(e => e.notes.length > 1);
   const all = [...new Set(list.flatMap(e => e.notes))];
@@ -332,9 +332,9 @@ function play({ song: id, lesson: lessonId, from, to }) {
   // finger numbers only where a hand never leaves its position
   const fingers = Object.assign({}, ...[[song.left, LH], [song.right, RH]]
     .map(([text, map]) => text && parse(text).every(n => n.m === null || map[n.m]) ? map : {}));
-  let at = lo, player = null, frame = null;
+  let at = lo, player = null, frame = null, hold = null;
   const missed = new Set(), inLesson = !!flow, again = flow && flow.again, next = flow ? flow.next : () => go('songs');
-  page(isPart ? `${song.title} · bölüm` : song.title, `<div class="row"><button id="listen">▶ Dinle</button>${[0.5, 0.75, 1].map(v =>
+  page(isPart ? `${song.title} · bölüm ${k}/${of}` : song.title, `<div class="row"><button id="listen">▶ Dinle</button>${[0.5, 0.75, 1].map(v =>
     `<button data-speed="${v}" aria-pressed="${v === speed}">%${v * 100}</button>`).join('')}</div>
     <div id="result"></div><div class="card" id="sheet"></div><div id="keys"></div>
     <div class="row"><button id="again">⟲ Baştan</button><button id="skip">Geç</button><button id="names" aria-pressed="${showNames}">Nota adları</button></div>`,
@@ -361,10 +361,9 @@ function play({ song: id, lesson: lessonId, from, to }) {
     if (!player) update();
     if (at < hi) return;
     if (isPart) {
-      say('✓ Bölüm tamam!');
-      $('result').innerHTML = `<div class="card"><div class="row"><button id="tekrar">Tekrar</button><button id="devam" class="primary">Devam ›</button></div></div>`;
-      wireResult(next, again || restart);
-      return $('result').scrollIntoView({ block: 'center', behavior: 'smooth' });
+      // no button to press: let the last note fade, then the next section (or the whole piece) opens by itself
+      say('✓ Bölüm tamam, devam…');
+      return void (hold = setTimeout(next, 900));
     }
     const stars = ratioStars(list.length - missed.size, list.length);
     // a review lesson earns its own song step only when played inside it
@@ -429,7 +428,8 @@ function play({ song: id, lesson: lessonId, from, to }) {
       frame = requestAnimationFrame(tick);
     })();
   };
-  leave = hush = silence;
+  hush = silence;
+  leave = () => { clearTimeout(hold); silence(); };
   draw();
 }
 

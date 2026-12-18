@@ -275,3 +275,8 @@ test('yalnız dersin ilk parçası bölünür, bölümler yıldız anahtarı ta�
 test('kısa parçası olan derste bölüm ekranı çıkmaz', () => {
   assert.ok(!ctx.lessonScreens(LESSONS.find(x => x.id === 'r1'), LESSONS).some(x => x.type === 'part'));
 });
+
+test('bölüm ekranları kaçıncı bölüm olduğunu bilir', () => {
+  const parts = ctx.lessonScreens(LESSONS.find(x => x.id === 'r3'), LESSONS).filter(x => x.type === 'part');
+  assert.deepEqual(parts.map(p => [p.k, p.of]), parts.map((_, i) => [i + 1, parts.length]));
+});

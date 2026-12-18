@@ -166,7 +166,7 @@ function lessonScreens(lesson, lessons) {
       if (step === 'rhythm') return [{ type: step, key }];
       // only the first piece of a lesson is practised in short sections; review lessons go straight to the pieces
       const parts = !lesson.review && step === lesson.songs[0] ? sections(songBeats(SONGS.find(x => x.id === step))) : [];
-      return [...parts.map(p => ({ type: 'part', song: step, from: p.from, to: p.to })), { type: 'song', song: step, key }];
+      return [...parts.map((p, i) => ({ type: 'part', song: step, from: p.from, to: p.to, k: i + 1, of: parts.length })), { type: 'song', song: step, key }];
     }),
     { type: 'end' },
   ];
