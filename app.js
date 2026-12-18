@@ -47,8 +47,6 @@ function noteSvg(clef, top, x, m, beats) {
 
 // one long strip per song; the note to play sits on a fixed line a third from the left
 const HEAD = 130;
-// shortcut: bar lines every 4 beats, 3/4 and 6/8 need a meter on the song (stage B)
-const noteX = beat => beat * 38 + Math.floor(beat / 4) * 12;
 function sheet(song, names) {
   const hands = [['right', TREBLE], ['left', BASS]].filter(([h]) => song[h]);
   const list = events(song), height = hands.length * 100 + 10;
@@ -313,7 +311,7 @@ function play({ song: id, lesson: lessonId }) {
     <div id="result"></div><div class="card" id="sheet"></div><div id="keys"></div>
     <div class="row"><button id="again">⟲ Baştan</button><button id="skip">Geç</button><button id="names" aria-pressed="${showNames}">Nota adları</button></div>`,
     inLesson ? ['home'] : ['songs']);
-  const slide = beat => { $('strip').style.transform = `translateX(${HEAD - noteX(beat)}px)`; };
+  const slide = beat => { $('strip').style.transform = `translateX(${HEAD - slideX(beat)}px)`; };
   const light = notes => { $('keys').innerHTML = keyboard(notes, fingers, all); };
   const mark = now => {
     for (const g of $('sheet').querySelectorAll('[data-i]')) {

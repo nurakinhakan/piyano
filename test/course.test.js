@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs');
 // loaded as a function: a vm context makes the audio loops several times slower
 const src = ['core.js', 'lessons.js'].map(f => fs.readFileSync(__dirname + '/../' + f, 'utf8')).join('\n');
-const { ctx, SONGS, LESSONS } = new Function(src + ';return { SONGS, LESSONS, ctx: { detectPitch, freqToMidi, hear, createFollower, scoreTaps, loadProgress, parse, events, ratioStars, rhythmStars, stepStars, setStars, lessonStars, isOpen, localDay, bumpStreak, streakNow, stepKeys, lessonScreens, startScreen, soundingAt } }')();
+const { ctx, SONGS, LESSONS } = new Function(src + ';return { SONGS, LESSONS, ctx: { detectPitch, freqToMidi, hear, createFollower, scoreTaps, loadProgress, parse, events, ratioStars, rhythmStars, stepStars, setStars, lessonStars, isOpen, localDay, bumpStreak, streakNow, stepKeys, lessonScreens, startScreen, soundingAt, noteX, slideX } }')();
 const hz = m => 440 * 2 ** ((m - 69) / 12);
 const mix = (midis, sr, n = 8192) => Float32Array.from({length: n}, (_, i) =>
   midis.reduce((t, m) => t + [1, .6, .35].reduce((s, a, h) => s + a * .15 * Math.sin(2 * Math.PI * hz(m) * (h + 1) * i / sr + m), 0), 0));
@@ -207,4 +207,14 @@ test('yarım ders yıldızsız adımdan sürer, yeni ve bitmiş ders baştan', (
 test('şu an duyulan notalar iki elden', () => {
   const song = { right: 'E4 r D4:2', left: 'C3:4' };
   assert.deepEqual([0, 1.5, 2.9, 4].map(b => ctx.soundingAt(song, b)), [[64, 48], [48], [62, 48], []]);
+});
+
+test('şerit konumu sürekli ve geri gitmez (ölçü çizgisinde sıçrama yok)', () => {
+  for (let b = 0; b < 40; b += 0.01) {
+    const d = ctx.slideX(b + 0.01) - ctx.slideX(b);
+    assert.ok(d >= 0 && d < 1, `${b.toFixed(2)}: ${d}`);
+  }
+});
+test('şerit, her nota konumundan tam geçer', () => {
+  for (let k = 0; k <= 80; k++) assert.equal(ctx.slideX(k / 2), ctx.noteX(k / 2));
 });

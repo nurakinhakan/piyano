@@ -178,3 +178,13 @@ function soundingAt(song, beat) {
   }
   return out;
 }
+
+// x position of a note on the strip; a bar line adds a 12 px gap every 4 beats
+// shortcut: bar lines every 4 beats, 3/4 and 6/8 need a meter on the song (stage B)
+function noteX(beat) { return beat * 38 + Math.floor(beat / 4) * 12; }
+// where the strip sits at a moment in time: straight lines between half-beat note positions,
+// so it passes every note exactly but never jumps at a bar line
+function slideX(beat) {
+  const h = Math.floor(beat * 2) / 2;
+  return noteX(h) + (noteX(h + 0.5) - noteX(h)) * (beat - h) * 2;
+}
