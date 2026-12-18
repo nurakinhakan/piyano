@@ -1,6 +1,9 @@
 const $ = id => document.getElementById(id);
 const NAMES = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
 const name = m => NAMES[m % 12];
+// with the octave number, to tell apart the same note in two octaves (middle C is Do4)
+const noteLabel = m => name(m) + Math.floor(m / 12 - 1);
+const octaveHint = (heard, want) => heard % 12 === want % 12 ? ` Nota doğru ama başka oktav: ${noteLabel(want)} olmalı.` : '';
 const FINGERS = { ...LH, ...RH };
 
 // --- storage ---
@@ -182,7 +185,7 @@ function press(l, notes) {
     $('keys').innerHTML = keyboard([notes[k]], fingers, notes);
   };
   onNote = m => {
-    if (m !== notes[k]) return say(`Duyduğum: ${name(m)}.`);
+    if (m !== notes[k]) return say(`Duyduğum: ${noteLabel(m)}.${octaveHint(m, notes[k])}`);
     say(`✓ ${name(m)}`); k++; show();
   };
   $('skip').onclick = () => { k++; show(); };
@@ -225,7 +228,7 @@ function cards(pool, hint, answered) {
       write('piyano.stats', stats); write('piyano.progress', progress);
       $('keys').innerHTML = keyboard([target], fingers);
     }
-    say(`Duyduğum: ${name(m)}. ${m % 12 === target % 12 ? 'Nota doğru ama başka oktav.' : 'Mavi tuşa bas.'}`);
+    say(`Duyduğum: ${noteLabel(m)}. ${m % 12 === target % 12 ? octaveHint(m, target).trim() : 'Mavi tuşa bas.'}`);
   };
   next();
   return { skip: next };
@@ -390,7 +393,7 @@ function play({ song: id, lesson: lessonId, from, to, k, of }) {
     if (m === want) return advance();
     // the right note in another octave is not held against the player
     if (m % 12 !== want % 12) { missed.add(at); mark(at); }
-    say(`Duyduğum: ${name(m)}. Beklenen: ${name(want)}${m % 12 === want % 12 ? ' (başka oktav)' : ''}.`);
+    say(`Duyduğum: ${noteLabel(m)}. Beklenen: ${noteLabel(want)}.`);
   };
   $('again').onclick = restart;
   $('skip').onclick = skip;
@@ -583,7 +586,7 @@ async function startMic() {
       const hz = detectPitch(recent, context.sampleRate);
       const midi = gate(hz === null ? null : freqToMidi(hz), rms);
       if (midi === null) return;
-      $('heard').textContent = 'Duyduğum: ' + name(midi);
+      $('heard').textContent = 'Duyduğum: ' + noteLabel(midi);
       onNote?.(midi);
     })();
   } catch (e) {
