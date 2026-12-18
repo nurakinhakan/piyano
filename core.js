@@ -146,7 +146,12 @@ function bumpStreak(progress, today) {
 }
 const streakNow = (progress, today) => [today, dayBefore(today)].includes(progress.lastDay) ? progress.streak : 0;
 
-const stepKeys = l => [l.drill && 'drill', l.rhythm && 'rhythm', ...(l.songs || [])].filter(Boolean).map(s => `${l.id}:${s}`);
+const stepKeys = l => [l.review && 'mix', l.drill && 'drill', l.rhythm && 'rhythm', ...(l.songs || [])].filter(Boolean).map(s => `${l.id}:${s}`);
+// every note learned up to and including the lesson (review lessons carry no notes of their own), sorted
+function mixPool(lesson, lessons) {
+  const upto = lessons.slice(0, lessons.indexOf(lesson) + 1);
+  return [...new Set(upto.flatMap(l => l.drill || []))].sort((a, b) => a - b);
+}
 // one job per screen; only the screens with a key give stars
 function lessonScreens(lesson, lessons) {
   const known = new Set(lessons.slice(0, lessons.indexOf(lesson)).flatMap(l => l.drill || []));
@@ -154,9 +159,11 @@ function lessonScreens(lesson, lessons) {
   return [
     ...lesson.text.map((_, i) => ({ type: 'learn', i })),
     ...(fresh.length ? [{ type: 'press', notes: fresh }] : []),
-    ...stepKeys(lesson).map(key => {
+    ...stepKeys(lesson).flatMap(key => {
       const step = key.split(':')[1];
-      return step === 'drill' || step === 'rhythm' ? { type: step, key } : { type: 'song', song: step, key };
+      if (step === 'mix') return [{ type: 'mix', key }];
+      if (step === 'drill') return [{ type: 'drill', key }, ...(mixPool(lesson, lessons).length >= 3 ? [{ type: 'mix' }] : [])];
+      return step === 'rhythm' ? [{ type: step, key }] : [{ type: 'song', song: step, key }];
     }),
     { type: 'end' },
   ];

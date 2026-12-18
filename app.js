@@ -145,6 +145,7 @@ function lesson(arg) {
   flow = { next, again: () => go('lesson', { id, i }),
     bar: `<div class="steps" role="img" aria-label="Ekran ${i + 1} / ${screens.length}">${screens.map((_, k) => `<span${k <= i ? ' class="on"' : ''}></span>`).join('')}</div>` };
   if (s.type === 'drill') return drill(id);
+  if (s.type === 'mix') return mix(id);
   if (s.type === 'rhythm') return rhythm(id);
   if (s.type === 'song') return play({ song: s.song, lesson: id });
   if (s.type === 'press') return press(l, s.notes);
@@ -254,6 +255,29 @@ function drill(id) {
   $('skip').onclick = () => { asked++; c.skip(); };
 }
 
+// mixed practice over every note learned so far; only review lessons keep its stars
+function mix(id) {
+  const l = LESSONS.find(x => x.id === id), pool = mixPool(l, LESSONS), goal = l.review ? 20 : 16;
+  let count = 0, asked = 0;
+  page('Karışık alıştırma', `<progress id="bar" max="${goal}" value="0"></progress><div class="card" id="card"></div><div id="keys"></div>
+    <div class="row">${forceButton(l)}<button id="skip">${l.review ? 'Geç' : 'Bu adımı geç'}</button></div>`, ['home']);
+  wireForce(l);
+  const c = cards(pool, () => count < 2, firstTry => {
+    asked++;
+    if (firstTry) $('bar').value = ++count;
+    if (count < goal) return true;
+    const stars = ratioStars(goal, asked);
+    if (l.review) complete([`${l.id}:mix`], stars);
+    onNote = null;
+    say('🎉 Karışık alıştırma tamam!');
+    $('card').innerHTML = `<p style="text-align:center">${goal} doğru cevap.</p>${resultHtml(stars, true)}`;
+    $('keys').innerHTML = ''; $('skip').hidden = true; $('force')?.remove();
+    wireResult(flow.next, flow.again);
+    return false;
+  });
+  $('skip').onclick = l.review ? () => { asked++; c.skip(); } : flow.next;
+}
+
 let clefChoice = 'right', alwaysHint = false;
 function readTrainer() {
   const learned = [...new Set(LESSONS.filter(l => l.drill && (isDone(l.id) || isDone(`${l.id}:drill`))).flatMap(l => l.drill))];
@@ -333,7 +357,9 @@ function play({ song: id, lesson: lessonId }) {
     if (!player) update();
     if (at < list.length) return;
     const stars = ratioStars(list.length - missed.size, list.length);
-    complete(['song:' + id, ...LESSONS.filter(l => l.songs?.includes(id)).map(l => `${l.id}:${id}`)], stars);
+    // a review lesson earns its own song step only when played inside it
+    complete(['song:' + id, ...LESSONS.filter(l => l.songs?.includes(id) && !l.review).map(l => `${l.id}:${id}`),
+      ...(lessonId ? [`${lessonId}:${id}`] : [])], stars);
     say('🎉 Parça bitti!');
     $('result').innerHTML = `<div class="card">${resultHtml(stars, inLesson)}</div>`;
     wireResult(next, again || restart);

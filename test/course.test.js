@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs');
 // loaded as a function: a vm context makes the audio loops several times slower
 const src = ['core.js', 'lessons.js'].map(f => fs.readFileSync(__dirname + '/../' + f, 'utf8')).join('\n');
-const { ctx, SONGS, LESSONS } = new Function(src + ';return { SONGS, LESSONS, ctx: { detectPitch, freqToMidi, hear, createFollower, scoreTaps, loadProgress, parse, events, ratioStars, rhythmStars, stepStars, setStars, lessonStars, isOpen, localDay, bumpStreak, streakNow, stepKeys, lessonScreens, startScreen, soundingAt, noteX, slideX } }')();
+const { ctx, SONGS, LESSONS } = new Function(src + ';return { SONGS, LESSONS, ctx: { detectPitch, freqToMidi, hear, createFollower, scoreTaps, loadProgress, parse, events, ratioStars, rhythmStars, stepStars, setStars, lessonStars, isOpen, localDay, bumpStreak, streakNow, stepKeys, lessonScreens, startScreen, soundingAt, noteX, slideX, mixPool } }')();
 const hz = m => 440 * 2 ** ((m - 69) / 12);
 const mix = (midis, sr, n = 8192) => Float32Array.from({length: n}, (_, i) =>
   midis.reduce((t, m) => t + [1, .6, .35].reduce((s, a, h) => s + a * .15 * Math.sin(2 * Math.PI * hz(m) * (h + 1) * i / sr + m), 0), 0));
@@ -192,16 +192,16 @@ test('seri ay ve yıl sınırında sürer, ara verince sıfırlanır', () => {
 
 test('ders ekranları: metin, yalnız yeni notalar, adımlar, son', () => {
   const l = LESSONS.find(x => x.id === 'r2'), s = ctx.lessonScreens(l, LESSONS);
-  assert.deepEqual(s.map(x => x.type), ['learn', 'learn', 'learn', 'press', 'drill', 'song', 'end']);
+  assert.deepEqual(s.map(x => x.type), ['learn', 'learn', 'learn', 'press', 'drill', 'mix', 'song', 'end']);
   assert.deepEqual(s[3].notes, [62, 64]);
   assert.deepEqual(ctx.stepKeys(l), ['r2:drill', 'r2:buns']);
-  assert.equal(s[5].key, 'r2:buns');
+  assert.equal(s[6].key, 'r2:buns');
 });
 
 test('yarım ders yıldızsız adımdan sürer, yeni ve bitmiş ders baştan', () => {
   const l = LESSONS.find(x => x.id === 'r2'), s = ctx.lessonScreens(l, LESSONS);
   const at = done => ctx.startScreen(s, ctx.loadProgress(JSON.stringify({ done, weak: {} })), l);
-  assert.deepEqual([at([]), at(['r2:drill']), at(['r2:drill', 'r2:buns'])], [0, 5, 0]);
+  assert.deepEqual([at([]), at(['r2:drill']), at(['r2:drill', 'r2:buns'])], [0, 6, 0]);
 });
 
 test('şu an duyulan notalar iki elden', () => {
@@ -221,4 +221,31 @@ test('şerit, her nota konumundan tam geçer', () => {
 
 test('her ders en az bir parçayla biter', () => {
   for (const l of LESSONS.filter(x => !x.review)) assert.ok(l.songs && l.songs.length, l.id);
+});
+
+test('mix: drill sonrası gelir; yalnız tek nota biliniyorsa (r1) gelmez', () => {
+  const types = id => ctx.lessonScreens(LESSONS.find(l => l.id === id), LESSONS).map(s => s.type);
+  assert.equal(types('r3').indexOf('mix'), types('r3').indexOf('drill') + 1);
+  assert.ok(!types('r1').includes('mix'));
+  assert.ok(types('l1').includes('mix'), 'l1 havuzu önceki sağ el notalarını da içerir');
+});
+test('mix yıldız vermez, tekrar dersinde verir', () => {
+  assert.ok(!ctx.stepKeys(LESSONS.find(l => l.id === 'r3')).includes('r3:mix'));
+  assert.equal(ctx.stepKeys(LESSONS.find(l => l.id === 'v1'))[0], 'v1:mix');
+});
+test('mixPool: öğrenilen tüm notalar, tekrarsız ve sıralı', () => {
+  assert.deepEqual(ctx.mixPool(LESSONS.find(l => l.id === 'r3'), LESSONS), [60, 62, 64, 65, 67]);
+  assert.deepEqual(ctx.mixPool(LESSONS.find(l => l.id === 'v1'), LESSONS), [60, 62, 64, 65, 67]);
+});
+test('araya eklenen tekrar dersi, başlanmış dersi kilitlemez', () => {
+  const i = LESSONS.findIndex(l => l.id === 'r4');
+  const old = ctx.loadProgress(JSON.stringify({ done: ['r1', 'r2', 'r3', 't1', 'r4:drill'], weak: {} }));
+  assert.equal(ctx.isOpen(old, LESSONS, i), true);
+});
+test('tekrar dersleri ayrı başlık açmaz ve sırada yerindedir', () => {
+  const ids = LESSONS.map(l => l.id);
+  assert.deepEqual(ids.filter(id => id.startsWith('v')), ['v1', 'v2', 'v3', 'v4']);
+  assert.equal(ids[ids.indexOf('r3') + 1], 'v1'); assert.equal(ids[ids.indexOf('r4') + 1], 'v2');
+  assert.equal(ids[ids.indexOf('l3') + 1], 'v3'); assert.equal(ids[ids.indexOf('b3') + 1], 'v4');
+  LESSONS.forEach((l, i) => { if (l.review) assert.equal(l.part, LESSONS[i - 1].part); });
 });
