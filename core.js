@@ -1,9 +1,9 @@
-// YIN pitch detection, limited to 100-1000 Hz (C3-G5)
-function detectPitch(buf, sampleRate) {
+// YIN pitch detection. Default 100-1000 Hz (C3-B5); detectPitchWide covers C2-C6.
+function yin(buf, sampleRate, minHz, maxHz) {
   let energy = 0;
   for (const v of buf) energy += v * v;
-  if (Math.sqrt(energy / buf.length) < 0.0007) return null;
-  const min = Math.floor(sampleRate / 1000), max = Math.ceil(sampleRate / 100), size = buf.length - max - 1;
+  if (Math.sqrt(energy / buf.length) < 0.0007) return { hz: null, d: 1 };
+  const min = Math.floor(sampleRate / maxHz), max = Math.ceil(sampleRate / minHz), size = buf.length - max - 1;
   const d = [1];
   for (let tau = 1, sum = 0; tau <= max + 1; tau++) {
     let diff = 0;
@@ -15,9 +15,20 @@ function detectPitch(buf, sampleRate) {
     if (d[t] >= 0.15) continue;
     while (t < max && d[t + 1] < d[t]) t++;
     const a = d[t - 1], b = d[t], c = d[t + 1], curve = a - 2 * b + c;
-    return sampleRate / (t + (curve ? (a - c) / (2 * curve) : 0));
+    return { hz: sampleRate / (t + (curve ? (a - c) / (2 * curve) : 0)), d: b };
   }
-  return null;
+  return { hz: null, d: 1 };
+}
+function detectPitch(buf, sampleRate, minHz = 100, maxHz = 1000) { return yin(buf, sampleRate, minHz, maxHz).hz; }
+// buf: newest 4096 samples. Normal stage 90-1100 Hz on the newest 2048; low stage 60-95 Hz (C2-F2) needs the long window.
+// The low stage wins only when the normal one found nothing or doubted itself (d > .08) and its note is a multiple of the low one.
+// shortcut: .08 tuned on synthetic tones plus one real log (C2-E3 scale was right); retune if low notes flip
+function detectPitchWide(buf, sampleRate) {
+  const H = yin(buf.subarray(buf.length - 2048), sampleRate, 90, 1100), L = yin(buf, sampleRate, 60, 95);
+  if (!L.hz) return H.hz;
+  if (!H.hz) return L.hz;
+  const r = H.hz / L.hz, n = Math.round(r);
+  return H.d > 0.08 && n >= 2 && n <= 5 && Math.abs(r - n) < 0.04 * n ? L.hz : H.hz;
 }
 function freqToMidi(hz) { return Math.round(69 + 12 * Math.log2(hz / 440)); }
 
@@ -191,14 +202,23 @@ function soundingAt(song, beat) {
   return out;
 }
 
-// x position of a note on the strip; a bar line adds a 12 px gap every 4 beats
-// shortcut: bar lines every 4 beats, 3/4 and 6/8 need a meter on the song (stage B)
-function noteX(beat) { return beat * 38 + Math.floor(beat / 4) * 12; }
-// where the strip sits at a moment in time: straight lines between half-beat note positions,
+// x position of a note on the strip; a bar line adds a 12 px gap every `bar` beats (after `pick` beats of pick-up).
+// `scale` = pixels per beat (38; pieces with sixteenth notes use more).
+function noteX(beat, bar = 4, pick = 0, scale = 38) {
+  const e = 1e-9, n = pick > 0 ? (beat < pick - e ? 0 : Math.floor((beat - pick) / bar + e) + 1) : Math.floor(beat / bar + e);
+  return beat * scale + n * 12;
+}
+// where the strip sits at a moment in time: straight lines between quarter-beat note positions,
 // so it passes every note exactly but never jumps at a bar line
-function slideX(beat) {
-  const h = Math.floor(beat * 2) / 2;
-  return noteX(h) + (noteX(h + 0.5) - noteX(h)) * (beat - h) * 2;
+function slideX(beat, bar = 4, pick = 0, scale = 38) {
+  const h = Math.floor(beat * 4) / 4;
+  return noteX(h, bar, pick, scale) + (noteX(h + 0.25, bar, pick, scale) - noteX(h, bar, pick, scale)) * (beat - h) * 4;
+}
+// bar line positions (in beats) inside a piece
+function barBeats(total, bar = 4, pick = 0) {
+  const out = [];
+  for (let b = pick > 0 ? pick : bar; b < total - 1e-9; b += bar) out.push(b);
+  return out;
 }
 
 // length of a piece in beats: the longer of its hands
@@ -211,4 +231,100 @@ function sections(total) {
   const size = Math.max(8, Math.ceil(total / 4 / 4) * 4), out = [];
   for (let from = 0; from < total; from += size) out.push({ from, to: Math.min(from + size, total) });
   return out;
+}
+
+// Feedback for one play-through. beats[i] = start beat of event i; hits {i, t, off, clean}; wrong {i}; miss [i].
+// off = ms from the expected moment (tempo mode only); clean = the previous event was a clean hit.
+const SOLFEGE = ['Do', 'Do♯', 'Re', 'Re♯', 'Mi', 'Fa', 'Fa♯', 'Sol', 'Sol♯', 'La', 'La♯', 'Si'];
+function analyzePlay({ beats, hits, wrong, miss, tempo, label, stars }) {
+  const good = hits.length, acc = Math.round(100 * good / Math.max(1, good + wrong.length + miss.length));
+  const rs = [];
+  for (let k = 1; k < hits.length; k++) {
+    const a = hits[k - 1], b = hits[k], db = beats[b.i] - beats[a.i];
+    if (b.clean && b.i === a.i + 1 && db > 0) rs.push((b.t - a.t) / db);
+  }
+  let cv = null, bias = null, spread = null;
+  if (rs.length >= 4) { const mu = rs.reduce((x, y) => x + y) / rs.length; cv = Math.sqrt(rs.reduce((x, y) => x + (y - mu) ** 2, 0) / rs.length) / mu; }
+  if (tempo && good) {
+    bias = Math.round(hits.reduce((x, y) => x + y.off, 0) / good);
+    spread = Math.round(Math.sqrt(hits.reduce((x, y) => x + (y.off - bias) ** 2, 0) / good));
+  }
+  const bad = {};
+  for (const i of [...wrong.map(w => w.i), ...miss]) bad[i] = (bad[i] || 0) + 1;
+  const worst = [...new Set(Object.entries(bad).sort((x, y) => y[1] - x[1]).slice(0, 3).filter(e => e[1] >= 2 || beats.length < 20).map(e => label(+e[0])))];
+  const tips = [];
+  if (acc < 60) tips.push('Çok hata var: hızı düşür, önce “Dinle”yi dinle, sonra Bekle modunda çal.');
+  if (worst.length) tips.push(`En çok zorlandığın yerler: ${worst.join(', ')}. Bunları tek başına tekrar çal.`);
+  if (bias !== null && Math.abs(bias) > 60) tips.push(bias > 0 ? `Ortalama ${bias} ms geç çalıyorsun. Notayı vuruştan önce hazırla.` : `Ortalama ${-bias} ms erken çalıyorsun. Çizgiyi bekle, acele etme.`);
+  if (spread !== null && spread > 120) tips.push(`Zamanlaman dalgalı (±${spread} ms). Her vuruşu içinden say, uzun notalarda say ve bekle.`);
+  if (cv !== null && cv > 0.35) tips.push('Notalar arası süreler eşit değil. Takıldığın ölçüyü yavaş tekrar et, akışı bozma.');
+  if (!tips.length) tips.push(stars === 3 ? 'Temiz ve eşit çaldın. Hızı biraz artır ya da sıradakine geç.' : 'İyi gidiyorsun. Bir tur daha, bu sefer hiç durmadan.');
+  return { acc, bias, spread, cv, worst, tips };
+}
+
+// Standard MIDI file -> a song for this app: hands split at middle C, one voice each (top note for the right
+// hand, bottom note for the left), times rounded to quarter beats, first `maxBeats` beats only.
+// This is an automatic reduction, not an engraving: chords, grace notes and swing are lost.
+function midiToSong(bytes, maxBeats = 96) {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let p = 0;
+  const str = n => String.fromCharCode(...bytes.subarray(p, p += n));
+  if (str(4) !== 'MThd') throw new Error('Bu bir MIDI dosyası değil.');
+  p += 4; const tracks = dv.getUint16(p + 2), div = dv.getUint16(p + 4); p += 6;
+  if (!div || div & 0x8000) throw new Error('Bu MIDI zaman biçimi desteklenmiyor.');
+  const notes = []; let bpm = 0, bar = 0;
+  for (let t = 0; t < tracks; t++) {
+    if (str(4) !== 'MTrk') throw new Error('MIDI dosyası bozuk.');
+    const end = dv.getUint32(p) + (p += 4);
+    let tick = 0, running = 0; const on = {};
+    const vl = () => { let v = 0, b; do { b = bytes[p++]; v = v * 128 + (b & 127); } while (b & 128 && p < end); return v; };
+    while (p < end) {
+      tick += vl();
+      let st = bytes[p];
+      if (st < 128) st = running; else { p++; if (st < 0xF0) running = st; }
+      if (st === 0xFF) {
+        const type = bytes[p++], len = vl();
+        if (type === 0x51 && !bpm) bpm = Math.round(6e7 / ((bytes[p] << 16) | (bytes[p + 1] << 8) | bytes[p + 2]));
+        if (type === 0x58 && !bar) bar = bytes[p] * 4 / 2 ** bytes[p + 1];
+        p += len;
+      } else if (st === 0xF0 || st === 0xF7) p += vl();
+      else {
+        const kind = st >> 4, ch = st & 15;
+        if (kind === 9 || kind === 8) {
+          const n = bytes[p], v = bytes[p + 1]; p += 2;
+          if (ch === 9) continue; // drums
+          const key = ch * 128 + n;
+          if (kind === 9 && v > 0) on[key] = tick;
+          else if (on[key] !== undefined) { notes.push({ s: on[key] / div, e: tick / div, n }); delete on[key]; }
+        } else p += kind === 0xC || kind === 0xD ? 1 : 2;
+      }
+    }
+    p = end;
+  }
+  if (!notes.length) throw new Error('Dosyada nota bulunamadı.');
+  bar = bar || 4; bpm = bpm || 90;
+  const q = x => Math.round(x * 4) / 4, first = Math.min(...notes.map(x => x.s)), shift = Math.floor(first / bar) * bar;
+  const kept = notes.map(x => ({ s: q(x.s - shift), e: q(x.e - shift), n: x.n })).filter(x => x.s < maxBeats && x.e > x.s);
+  const fit = n => { while (n < 36) n += 12; while (n > 84) n -= 12; return n; };
+  const NAMES_ = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const spell = n => NAMES_[n % 12] + (Math.floor(n / 12) - 1);
+  const total = Math.ceil(Math.max(...kept.map(x => x.e)) / bar) * bar;
+  const hand = (pick, top) => {
+    const by = new Map();
+    for (const x of kept.filter(pick)) { const cur = by.get(x.s); if (!cur || (top ? x.n > cur.n : x.n < cur.n)) by.set(x.s, x); }
+    const seq = [...by.values()].sort((a, b) => a.s - b.s), out = [];
+    let t = 0;
+    seq.forEach((x, i) => {
+      if (x.s > t) out.push(`r:${x.s - t}`);
+      const len = (seq[i + 1] ? seq[i + 1].s : Math.max(x.e, total)) - x.s, held = Math.min(len, Math.max(x.e - x.s, 0.25));
+      out.push(`${spell(fit(x.n))}:${len - held >= 0.5 ? held : len}`);
+      if (len - held >= 0.5) out.push(`r:${len - held}`);
+      t = x.s + len;
+    });
+    if (t < total) out.push(`r:${total - t}`);
+    return seq.length ? out.join(' ') : '';
+  };
+  const right = hand(x => x.n >= 60, true), left = hand(x => x.n < 60, false);
+  const shortest = Math.min(...kept.map(x => x.e - x.s));
+  return { right: right || undefined, left: left || undefined, bar, pick: 0, bpm, scale: shortest < 0.5 ? 76 : 38, trimmed: Math.max(...notes.map(x => x.e - shift)) > maxBeats };
 }

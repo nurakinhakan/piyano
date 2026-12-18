@@ -47,21 +47,22 @@ test('izleyici: arada beklenmeyen nota sustuktan sonra yeniden basılınca sayı
   assert.equal(drive(f, [48], [[0, .02, 20], [.1, .02, 6]]), 1);
 });
 
-test('parçalar: 4/4 ölçüler dolu, eller eşit uzunlukta, ayırt edilemeyen aralık yok', () => {
+test('parçalar: ölçüler dolu (bar/pick), eller eşit uzunlukta, ayırt edilemeyen aralık yok', () => {
   for (const song of SONGS) {
+    const bar = song.bar || 4, pick = song.pick || 0, e = 1e-9;
     const lengths = [song.right, song.left].filter(Boolean).map(hand => {
       let t = 0;
       for (const n of ctx.parse(hand)) {
-        assert.ok(Math.floor(t / 4) === Math.ceil((t + n.beats) / 4) - 1, `${song.title}: ölçü taşması ${t}`);
-        assert.ok(n.m === null || (n.m >= 48 && n.m <= 79), `${song.title}: aralık dışı ${n.m}`);
+        if (t >= pick - e) assert.ok(Math.floor((t - pick) / bar + e) === Math.ceil((t + n.beats - pick) / bar - e) - 1, `${song.title}: ölçü taşması ${t}`);
+        assert.ok(n.m === null || (n.m >= 36 && n.m <= 84), `${song.title}: aralık dışı ${n.m}`);
         t += n.beats;
       }
-      assert.equal(t % 4, 0, song.title);
+      assert.ok(Math.abs((t - pick) / bar - Math.round((t - pick) / bar)) < 1e-6, `${song.title}: son ölçü dolu değil (${t})`);
       return t;
     });
-    if (lengths.length > 1) assert.equal(lengths[0], lengths[1], song.title);
-    for (const e of ctx.events(song)) if (e.notes.length > 1)
-      assert.ok(![12, 19, 24].includes(Math.abs(e.notes[1] - e.notes[0])), `${song.title} ${e.notes}`);
+    if (lengths.length > 1) assert.ok(Math.abs(lengths[0] - lengths[1]) < 1e-9, song.title);
+    for (const ev of ctx.events(song)) if (ev.notes.length > 1)
+      assert.ok(![12, 19, 24].includes(Math.abs(ev.notes[1] - ev.notes[0])), `${song.title} ${ev.notes}`);
   }
 });
 
@@ -244,7 +245,8 @@ test('araya eklenen tekrar dersi, başlanmış dersi kilitlemez', () => {
 });
 test('tekrar dersleri ayrı başlık açmaz ve sırada yerindedir', () => {
   const ids = LESSONS.map(l => l.id);
-  assert.deepEqual(ids.filter(id => id.startsWith('v')), ['v1', 'v2', 'v3', 'v4']);
+  assert.deepEqual(ids.filter(id => id.startsWith('v')), ['v1', 'v2', 'v3', 'v4', 'v5']);
+  assert.equal(ids[ids.indexOf('g4') + 1], 'v5');
   assert.equal(ids[ids.indexOf('r3') + 1], 'v1'); assert.equal(ids[ids.indexOf('r4') + 1], 'v2');
   assert.equal(ids[ids.indexOf('l3') + 1], 'v3'); assert.equal(ids[ids.indexOf('b3') + 1], 'v4');
   LESSONS.forEach((l, i) => { if (l.review) assert.equal(l.part, LESSONS[i - 1].part); });

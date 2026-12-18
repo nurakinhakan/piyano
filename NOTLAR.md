@@ -1,6 +1,6 @@
 # Piyano uygulaması: geliştirme notları
 
-Son güncelleme: 18 Aralık 2026. A1 yayınlandı; ders içeriği aşaması (üç oturum) yayında.
+Son güncelleme: 18 Aralık 2026. A1, üç oturumlu dersler ve piano-coach birleştirmesi (tempo modu, geri bildirim, gamlar, repertuvar, MIDI içe aktarma) yayında.
 
 ## Ne
 iPhone'dan açılan, gerçek klavyeyi mikrofonla dinleyen piyano kursu. Kişisel kullanım, satış yok. Klavye: Yamaha PSR-E213, pedal yok.
@@ -15,7 +15,7 @@ iPhone'dan açılan, gerçek klavyeyi mikrofonla dinleyen piyano kursu. Kişisel
 | `core.js` | nota algılama, yıldız/kilit/seri, ders ekran sırası |
 | `app.js` | ekranlar, mikrofon, çizim |
 | `index.html`, `style.css` | arayüz |
-| `test/` | `node --test` (31 test geçiyor) |
+| `test/` | `node --test` (55 test geçiyor; `merge.test.js` birleştirmeyle gelen çekirdek) |
 | `docs/superpowers/specs/` | tasarımlar; yol haritası `2026-12-12-yol-haritasi.md` |
 
 Kurallar: kütüphane yok, arayüz Türkçe. Yayında `index.html` içindeki `?v=` sayısını artır.
@@ -28,10 +28,18 @@ Kurallar: kütüphane yok, arayüz Türkçe. Yayında `index.html` içindeki `?v
 
 Kullanıcı geri bildirimi (A1'den önce): mikrofon gayet iyi duyuyor; eksik olan akış hissi ve ritim (kısa vuruşlar nasıl vurulur).
 
+5. 18 Aralık, birleştirme (yeni uygulama `piano-coach` bunun içine taşındı; piano-coach artık yalnız yönlendirme):
+   - Algılama: `detectPitchWide` (4096 örnek; normal aşama 90-1100 Hz, alçak aşama 60-95 Hz = Do2-Fa2). Telefon+küçük hoparlörde alçak notanın ana sesi yok; gerçek kayıtta Do2-Mi3 gamı doğru çıktı. `LATENCY = 90` ms (3 kare onayı + pencere) tempo ölçümünden düşülür.
+   - `play()` iki mod: Bekle ve Tempo (4 vuruş sayım, şerit saatle akar, çalınmayan nota "kaçan" sayılır). Bitince `analyzePlay` (core.js): doğruluk, erken/geç (ms), ±dalgalanma, akış (notalar arası süre eşitliği), en çok zorlanılan notalar, öneriler. Tempo yalnız bütün parçada; bölümler Bekle.
+   - Notasyon: diyez/bemol (`parse` `step`/`acc` verir; Si♭ si harfinde çizilir), ölçü (`bar`), anakruz (`pick`), `bpm`, `scale` (onaltılık parçalar 152 px/vuruş). Siyah tuşlar klavye resminde vurgulanır; her aralık çizilir. Bemol öğreten ders `flat: true` ile Si♭, Re♭ gibi yazar.
+   - İçerik: Gamlar (g1-g4, v5), Oktavlar ve akorlar (o1-o3), Repertuvar I (Amazing Grace, İyi ki doğdun, Menuet) ve II (Ay Işığı kalıbı, Für Elise, Alla Turca). Bu parçalar hafızadan yazılmış sadeleştirmeler; notaları bir partisyonla kontrol et.
+   - Kendi parçan: Parçalar ekranında MIDI seçilir (`midiToSong`, core.js); sağ el en üst, sol el en alt nota, ilk ~96 vuruş. Yalnız `localStorage` `piyano.custom`; depoya ve siteye gitmez (telifli şarkılar için).
+   - Sınırlar: iki el izleyicisi saniyede ~3 notadan hızlıyı izleyemez (Ay Işığı bu yüzden yalnız sağ el). Zamanlama ±50 ms oynayabilir. Mikrofonla pedal, dinamik ve duruş denetlenmez.
+
 ## Planlananlar (kullanıcıyla kesinleşti)
 | Sıra | İçerik |
 |---|---|
-| **A2** (sıradaki) | sayım (“1 ve 2 ve”), heceler (ta, ti-ti), dinle-tekrarla, “erken/geç”, akış modu (kaçan nota kırmızı, müzik durmaz), bölüm tekrarı |
+| **A2** (çoğu yapıldı: tempo modu, erken/geç, bölüm tekrarı; kalan: sayım heceleri, dinle-tekrarla) | sayım (“1 ve 2 ve”), heceler (ta, ti-ti), dinle-tekrarla, “erken/geç”, akış modu (kaçan nota kırmızı, müzik durmaz), bölüm tekrarı |
 | **B** | her modül nota + ritim + az teori + parça (ölçü işaretleri, aralık, akor) |
 | **C** | diyez/bemol, sol el akorları, gamlar, çok daha fazla parça |
 | **D** | günlük 5 dakika, haftalık özet, yedekleme, kullanıcının kendi parça eklemesi |
