@@ -43,3 +43,4 @@ nav button[aria-current="page"] { border: 2px solid var(--accent); }
 .path .item span { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 2px solid var(--line); font-size: 14px; }
 .path .item.finished span, .path .item.next span { background: var(--accent); border-color: var(--accent); color: var(--bg); }
 .path .item:disabled { opacity: .45; }
+[hidden] { display: none !important; }
