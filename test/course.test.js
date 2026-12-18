@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert'), fs = require('fs');
 // loaded as a function: a vm context makes the audio loops several times slower
 const src = ['core.js', 'lessons.js'].map(f => fs.readFileSync(__dirname + '/../' + f, 'utf8')).join('\n');
-const { ctx, SONGS, LESSONS } = new Function(src + ';return { SONGS, LESSONS, ctx: { detectPitch, freqToMidi, hear, createFollower, scoreTaps, loadProgress, parse, events, ratioStars, rhythmStars, stepStars, setStars, lessonStars, isOpen, localDay, bumpStreak, streakNow, stepKeys, lessonScreens, startScreen, soundingAt, noteX, slideX, mixPool } }')();
+const { ctx, SONGS, LESSONS } = new Function(src + ';return { SONGS, LESSONS, ctx: { detectPitch, freqToMidi, hear, createFollower, scoreTaps, loadProgress, parse, events, ratioStars, rhythmStars, stepStars, setStars, lessonStars, isOpen, localDay, bumpStreak, streakNow, stepKeys, lessonScreens, startScreen, soundingAt, noteX, slideX, mixPool, songBeats, sections } }')();
 const hz = m => 440 * 2 ** ((m - 69) / 12);
 const mix = (midis, sr, n = 8192) => Float32Array.from({length: n}, (_, i) =>
   midis.reduce((t, m) => t + [1, .6, .35].reduce((s, a, h) => s + a * .15 * Math.sin(2 * Math.PI * hz(m) * (h + 1) * i / sr + m), 0), 0));
@@ -192,16 +192,16 @@ test('seri ay ve yıl sınırında sürer, ara verince sıfırlanır', () => {
 
 test('ders ekranları: metin, yalnız yeni notalar, adımlar, son', () => {
   const l = LESSONS.find(x => x.id === 'r2'), s = ctx.lessonScreens(l, LESSONS);
-  assert.deepEqual(s.map(x => x.type), ['learn', 'learn', 'learn', 'press', 'drill', 'mix', 'song', 'end']);
+  assert.deepEqual(s.map(x => x.type), ['learn', 'learn', 'learn', 'press', 'drill', 'mix', 'part', 'part', 'song', 'end']);
   assert.deepEqual(s[3].notes, [62, 64]);
   assert.deepEqual(ctx.stepKeys(l), ['r2:drill', 'r2:buns']);
-  assert.equal(s[6].key, 'r2:buns');
+  assert.equal(s[8].key, 'r2:buns');
 });
 
 test('yarım ders yıldızsız adımdan sürer, yeni ve bitmiş ders baştan', () => {
   const l = LESSONS.find(x => x.id === 'r2'), s = ctx.lessonScreens(l, LESSONS);
   const at = done => ctx.startScreen(s, ctx.loadProgress(JSON.stringify({ done, weak: {} })), l);
-  assert.deepEqual([at([]), at(['r2:drill']), at(['r2:drill', 'r2:buns'])], [0, 6, 0]);
+  assert.deepEqual([at([]), at(['r2:drill']), at(['r2:drill', 'r2:buns'])], [0, 6, 0]);  // devam, parçanın ilk bölümünden başlar
 });
 
 test('şu an duyulan notalar iki elden', () => {
@@ -248,4 +248,30 @@ test('tekrar dersleri ayrı başlık açmaz ve sırada yerindedir', () => {
   assert.equal(ids[ids.indexOf('r3') + 1], 'v1'); assert.equal(ids[ids.indexOf('r4') + 1], 'v2');
   assert.equal(ids[ids.indexOf('l3') + 1], 'v3'); assert.equal(ids[ids.indexOf('b3') + 1], 'v4');
   LESSONS.forEach((l, i) => { if (l.review) assert.equal(l.part, LESSONS[i - 1].part); });
+});
+
+test('bölümler: kısa parça bölünmez, uzun parça en çok 4 parça ve eksiksiz', () => {
+  assert.deepEqual(ctx.sections(12), []);
+  assert.deepEqual(ctx.sections(32).map(s => [s.from, s.to]), [[0, 8], [8, 16], [16, 24], [24, 32]]);
+  for (const total of [16, 20, 36, 48, 64]) {
+    const s = ctx.sections(total);
+    assert.ok(s.length >= 1 && s.length <= 4, `${total}: ${s.length}`);
+    assert.equal(s[0].from, 0); assert.equal(s.at(-1).to, total);
+    s.slice(1).forEach((x, i) => assert.equal(x.from, s[i].to));
+  }
+});
+test('songBeats: iki elin en uzunu', () => {
+  assert.equal(ctx.songBeats(SONGS.find(x => x.id === 'ode')), 32);
+  assert.equal(ctx.songBeats(SONGS.find(x => x.id === 'pass')), 32);
+});
+test('yalnız dersin ilk parçası bölünür, bölümler yıldız anahtarı taşımaz', () => {
+  const l = LESSONS.find(x => x.id === 'r3'), s = ctx.lessonScreens(l, LESSONS);
+  const parts = s.filter(x => x.type === 'part');
+  assert.ok(parts.length >= 2 && parts.every(x => x.song === 'lamb' && !x.key));
+  assert.ok(s.findIndex(x => x.type === 'part') < s.findIndex(x => x.key === 'r3:lamb'));
+  assert.deepEqual(ctx.stepKeys(l), ['r3:drill', 'r3:lamb', 'r3:ode']);
+  assert.ok(!s.some(x => x.type === 'part' && x.song === 'ode'));
+});
+test('kısa parçası olan derste bölüm ekranı çıkmaz', () => {
+  assert.ok(!ctx.lessonScreens(LESSONS.find(x => x.id === 'r1'), LESSONS).some(x => x.type === 'part'));
 });

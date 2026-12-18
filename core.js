@@ -163,7 +163,10 @@ function lessonScreens(lesson, lessons) {
       const step = key.split(':')[1];
       if (step === 'mix') return [{ type: 'mix', key }];
       if (step === 'drill') return [{ type: 'drill', key }, ...(mixPool(lesson, lessons).length >= 3 ? [{ type: 'mix' }] : [])];
-      return step === 'rhythm' ? [{ type: step, key }] : [{ type: 'song', song: step, key }];
+      if (step === 'rhythm') return [{ type: step, key }];
+      // only the first piece of a lesson is practised in short sections; review lessons go straight to the pieces
+      const parts = !lesson.review && step === lesson.songs[0] ? sections(songBeats(SONGS.find(x => x.id === step))) : [];
+      return [...parts.map(p => ({ type: 'part', song: step, from: p.from, to: p.to })), { type: 'song', song: step, key }];
     }),
     { type: 'end' },
   ];
@@ -172,7 +175,9 @@ function lessonScreens(lesson, lessons) {
 function startScreen(screens, progress, lesson) {
   const open = stepKeys(lesson).filter(k => !stepStars(progress, k));
   if (!open.length || open.length === stepKeys(lesson).length) return 0;
-  return screens.findIndex(s => s.key === open[0]);
+  let i = screens.findIndex(s => s.key === open[0]);
+  while (i > 0 && screens[i - 1].type === 'part') i--;
+  return i;
 }
 function soundingAt(song, beat) {
   const out = [];
@@ -194,4 +199,16 @@ function noteX(beat) { return beat * 38 + Math.floor(beat / 4) * 12; }
 function slideX(beat) {
   const h = Math.floor(beat * 2) / 2;
   return noteX(h) + (noteX(h + 0.5) - noteX(h)) * (beat - h) * 2;
+}
+
+// length of a piece in beats: the longer of its hands
+function songBeats(song) {
+  return Math.max(...[song.right, song.left].filter(Boolean).map(h => parse(h).reduce((t, n) => t + n.beats, 0)));
+}
+// a piece of 16 beats or more is split into at most 4 sections of whole beats that cover it without gaps
+function sections(total) {
+  if (total < 16) return [];
+  const size = Math.max(8, Math.ceil(total / 4 / 4) * 4), out = [];
+  for (let from = 0; from < total; from += size) out.push({ from, to: Math.min(from + size, total) });
+  return out;
 }

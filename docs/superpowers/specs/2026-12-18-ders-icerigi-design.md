@@ -36,7 +36,7 @@ B'yi seçtik; C'den yalnız bir parça alınır: Pekiştir, `progress.weak` içi
 |---|---|---|
 | **Tanış** | Bugünkü Öğren ve Tuşa bas ekranları | 2-3 dk |
 | **Pekiştir** | Yeni notalar eskilerle karışık kısa oyunlar: nota bul, klavyede göster, kısa ezgi. Zayıf notalar daha sık gelir | 2-3 dk |
-| **Parça** | Parça 2 ölçülük bölümlere ayrılır; her bölüm tek tek, sonra hepsi, sonra %75 ve %100 hızda | 2-3 dk |
+| **Parça** | Dersin ilk parçası en çok 4 kısa bölüme ayrılır (parça ≥ 16 vuruşsa); her bölüm tek tek, sonra bütün parça. Hız kademeleri (%75, %100) A2'nin akış moduna kalır: bugünkü "bekle" modunda tempo yok | 2-3 dk |
 
 Ritim dersleri (`t1`) aynı üç parçaya oturur; ritmin yeni biçimi A2'de (aşağıda).
 
@@ -46,10 +46,10 @@ Ritim dersleri (`t1`) aynı üç parçaya oturur; ritmin yeni biçimi A2'de (aş
 ### Veri
 - `lessons.js`: ders başına `text` ve `drill` kalır. Eklenenler: `review: true` olan tekrar dersleri, parçalara `parts` (bölüm başlangıç vuruşları), `r1` ve `l1` için birer parça.
 - `core.js`: `lessonScreens` yeni ekran türlerini üretir (`mix`, `part`); saf fonksiyon olarak kalır, sınanır.
-- Yıldız anahtarları: mevcut `<ders>:drill`, `<ders>:<parça>` aynen kalır; yenileri `<ders>:mix`, `<ders>:<parça>:p<n>`.
+- Yıldız anahtarları: mevcut `<ders>:drill`, `<ders>:<parça>` aynen kalır. Pekiştir (`mix`) ve bölümler **yıldız vermez ve kaydedilmez**; yalnız tekrar derslerinin `mix`'i `<ders>:mix` anahtarı taşır. Gerekçe: yeni anahtar bitmiş derslerin yıldızını düşürürdü.
 
 ### Eski ilerleme
-Bitmiş (`done` içinde dersin kimliği olan) ders **bitmiş ve açık kalır**; yeni anahtarlar onun yıldızını düşürmez, isteyen yeni oturumları isteğe bağlı oynar. Yarım kalan ders ilk adımdan, mevcut kurala göre sürer. Bu iki durum sınanacak.
+Bitmiş (`done` içinde dersin kimliği olan) ders **bitmiş ve açık kalır**. İstisna: `r1` ve `l1`'e yeni parça eklendi; bu iki dersin kaydı, yeni parça çalınana dek yıldız yerine ✓ gösterir (ders yine bitmiş ve açık). Yarım kalan ders ilk adımdan, mevcut kurala göre sürer. Bu iki durum sınanacak.
 
 ## Bu tasarımın dışında, ama aynı oturumda gelen üç konu
 
